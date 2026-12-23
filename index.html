@@ -190,7 +190,7 @@ function dPage(){
       <div class="row">
         ${field('入札制限時間（秒 / 0なし）',`<input id="auc-timer-sec" type="number" min="0" max="300" step="5" value="${auc?.timerDuration??30}">`)}
         ${field('売却フェーズ間隔（何匹ごと / 0なし）',`<input id="auc-sell-interval" type="number" min="0" max="50" value="${auc?.sellInterval??5}">`)}
-        ${field('売却フェーズ制限時間（秒）',`<input id="auc-sell-duration" type="number" min="5" max="600" step="5" value="${auc?.sellDuration??120}">`)}
+        ${field('売却フェーズ制限時間（秒）',`<input id="auc-sell-duration" type="number" min="5" max="600" step="5" value="${auc?.sellDuration??30}">`)}
         ${field('福袋の登場間隔（何匹ごと / 0なし）',`<input id="auc-bag-interval" type="number" min="0" max="99" value="${auc?.bagInterval??10}">`)}
       </div>
       <div class="actions">
@@ -314,7 +314,7 @@ function auctionBoard(auc){
     <div class="row" style="margin-top:10px">
       ${field('出品ポケモン上限（0無制限）',`<input id="auc-live-max-lots" type="number" min="0" max="200" value="${maxLots}">`)}
       ${field('売却フェーズ間隔（何匹ごと / 0なし）',`<input id="auc-live-sell-int" type="number" min="0" max="50" value="${sellInterval}">`)}
-      ${field('売却フェーズ制限時間（秒）',`<input id="auc-live-sell-dur" type="number" min="5" max="600" step="5" value="${auc.sellDuration??120}">`)}
+      ${field('売却フェーズ制限時間（秒）',`<input id="auc-live-sell-dur" type="number" min="5" max="600" step="5" value="${auc.sellDuration??30}">`)}
       ${field('福袋の登場間隔（何匹ごと / 0なし）',`<input id="auc-live-bag-int" type="number" min="0" max="99" value="${bagInterval}">`)}
       <div class="fit" style="align-self:flex-end;margin-bottom:12px">${btn('ルール設定を反映','auc-update-rules','secondary')}</div>
     </div>
@@ -640,7 +640,7 @@ async function startAuction(isOnline){
   const maxLots=Math.max(0,Number($('#auc-max-lots')?.value)||0);
   const timerDuration=Math.max(0,Number($('#auc-timer-sec').value)||0);
   const sellInterval=Math.max(0,Number($('#auc-sell-interval')?.value)??5);
-  const sellDuration=Math.max(5,Number($('#auc-sell-duration')?.value)??120);
+  const sellDuration=Math.max(5,Number($('#auc-sell-duration')?.value)??30);
   const bagInterval=Math.max(0,Number($('#auc-bag-interval')?.value)??10);
 
   const auc={
@@ -700,7 +700,7 @@ async function beginAuction(){
 
 async function enterSellPhase(customSec=null,manual=false){
   const auc=state.auction;if(!auc)return;
-  const sec=Math.max(5,Number(customSec??auc.sellDuration)??120);
+  const sec=Math.max(5,Number(customSec??auc.sellDuration)??30);
   auc.phase='selling';
   auc.sellDuration=sec;
   auc.sellTimeEndsAt=Date.now()+sec*1000;
@@ -728,7 +728,7 @@ async function updateAuctionRules(){
   const auc=state.auction;if(!auc)return;
   const mLots=Math.max(0,Number($('#auc-live-max-lots')?.value)||0);
   const sInt=Math.max(0,Number($('#auc-live-sell-int')?.value)||0);
-  const sDur=Math.max(5,Number($('#auc-live-sell-dur')?.value)||120);
+  const sDur=Math.max(5,Number($('#auc-live-sell-dur')?.value)||30);
   const bInt=Math.max(0,Number($('#auc-live-bag-int')?.value)||0);
   auc.maxLots=mLots;
   auc.sellInterval=sInt;
@@ -1112,7 +1112,7 @@ async function auctionClose(){
   const sellInt=Number(latestAuc.sellInterval)||0;
   if(sellInt>0&&latestAuc.completedCount%sellInt===0){
     latestAuc.currentAuction=null;
-    const sec=Math.max(5,Number(latestAuc.sellDuration)||120);
+    const sec=Math.max(5,Number(latestAuc.sellDuration)||30);
     latestAuc.phase='selling';
     latestAuc.sellTimeEndsAt=Date.now()+sec*1000;
     latestAuc.joinLogs=latestAuc.joinLogs||[];

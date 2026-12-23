@@ -26,11 +26,11 @@ window.PCC_DATA={"pokemon":[{"dex":3,"name":"フシギバナ","form":"通常","t
 'use strict';
 const DATA=window.PCC_DATA||{pokemon:[],moves:[],abilities:[],items:[],ideas:[],weightData:[],meta:{}};
 const DB_NAME='pokemon-champions-casino-v060',DB_VERSION=1,STORE='state';
-const DEFAULT={version:16,masterDataVersion:16,settings:{theme:'light',fontSize:15,animations:true,skip:false,firebaseUrl:''},ideas:DATA.ideas||[],pokemon:DATA.pokemon||[],moves:DATA.moves||[],abilities:DATA.abilities||[],items:DATA.items||[],weightData:DATA.weightData||[],ideaHistory:[],pokemonHistory:[],itemHistory:[],teams:[],savedIdeas:[],draft:null,auction:null,battleHistory:[],tournaments:[],tournamentImageHistory:[],gachaHistory:[],lastUpdated:new Date().toISOString()};
+const DEFAULT={version:16,masterDataVersion:16,settings:{theme:'light',fontSize:15,animations:true,skip:false},ideas:DATA.ideas||[],pokemon:DATA.pokemon||[],moves:DATA.moves||[],abilities:DATA.abilities||[],items:DATA.items||[],weightData:DATA.weightData||[],ideaHistory:[],pokemonHistory:[],itemHistory:[],teams:[],savedIdeas:[],draft:null,auction:null,battleHistory:[],tournaments:[],tournamentImageHistory:[],gachaHistory:[],lastUpdated:new Date().toISOString()};
 let state,db,active='home',lastDraw=[],gachaSession={pool:[],count:6,rerolls:0};
-let onlineRoom={code:'',role:'local',playerName:'',playerIdx:0,timer:null,uiTimer:null,lastJson:'',syncing:false,error:''};
 let prefillTournamentPlayers='';
 let draftBidInput={lotId:null,value:'',dirty:false};
+const dirtyInputs=new Map();
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -50,32 +50,275 @@ function readState(){return new Promise((resolve,reject)=>{try{const tx=db.trans
 function loadLocal(){try{return JSON.parse(window.localStorage.getItem(DB_NAME+'-backup')||'null')}catch(e){return null}}
 function canLocal(){try{const k=DB_NAME+'-probe';window.localStorage.setItem(k,'1');window.localStorage.removeItem(k);return true}catch(e){return false}}
 function validSaved(x){return x&&Array.isArray(x.pokemon)&&Array.isArray(x.ideas)}
-function useSaved(saved){state=validSaved(saved)?{...clone(DEFAULT),...saved,settings:{...DEFAULT.settings,...(saved.settings||{})}}:clone(DEFAULT);if(saved?.usage&&!saved?.weightData){state.weightData=saved.usage.map(x=>({rank:x.rank,dex:x.dex,name:x.name,baseStats:x.value,weightKg:x.rate,sourceColumn6:x.period,sourceRaw:x}));}delete state.usage;}
+function useSaved(saved){state=validSaved(saved)?{...clone(DEFAULT),...saved,settings:{...DEFAULT.settings,...(saved.settings||{})}}:clone(DEFAULT);if(saved?.usage&&!saved?.weightData){state.weightData=saved.usage.map(x=>({rank:x.rank,dex:x.dex,name:x.name,baseStats:x.value,weightKg:x.rate,sourceColumn6:x.period,sourceRaw:x}));}delete state.usage;delete state.settings.firebaseUrl;state.auction=migrateAuction(state.auction);}
 function timeOf(x){return Number(x?._savedAt)||0}
-async function writeState(){delete state.usage;state._savedAt=Date.now();const snapshot=clone(state);let localOK=false;try{window.localStorage.setItem(DB_NAME+'-backup',JSON.stringify(snapshot));localOK=true}catch(e){};if(localOK)setSaveStatus('端末内に保存済み');else setSaveStatus('保存中…');if(db){try{await withDeadline(new Promise((resolve,reject)=>{try{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).put({id:'main',value:snapshot});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('保存中止'))}catch(e){reject(e)}}),1300);storageMode='db';setSaveStatus('端末内に保存済み');return true}catch(e){console.warn('IndexedDB保存不可',e)}}storageMode=localOK?'local':'memory';setSaveStatus(localOK?'端末内に保存済み':'一時利用中・バックアップ推奨');return localOK;}
+async function writeState(){delete state.usage;state._savedAt=Date.now();const snapshot=clone(state);if(isOnlineRoom())snapshot.auction=null;let localOK=false;try{window.localStorage.setItem(DB_NAME+'-backup',JSON.stringify(snapshot));localOK=true}catch(e){};if(localOK)setSaveStatus('端末内に保存済み');else setSaveStatus('保存中…');if(db){try{await withDeadline(new Promise((resolve,reject)=>{try{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).put({id:'main',value:snapshot});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('保存中止'))}catch(e){reject(e)}}),1300);storageMode='db';setSaveStatus('端末内に保存済み');return true}catch(e){console.warn('IndexedDB保存不可',e)}}storageMode=localOK?'local':'memory';setSaveStatus(localOK?'端末内に保存済み':'一時利用中・バックアップ推奨');return localOK;}
 
-function checkUrlJoin(){
-  try{
-    const u=new URL(window.location.href);
-    const fb=u.searchParams.get('fb');
-    const rm=u.searchParams.get('room');
-    if(fb){
-      state.settings.firebaseUrl=normalizeFbUrl(fb);
-    }
-    if(rm){
-      onlineRoom.code=rm.trim().toUpperCase();
-      onlineRoom.role='guest';
-      active='d';
-      startOnlineSync();
-    }
-  }catch(e){}
+// ===== オンラインルーム（Firebase Realtime Database） =====
+// 接続先はアプリに組み込む。ここの値は公開されても問題なく、保護は database.rules.json のルールで行う。
+const FIREBASE_CONFIG={
+  apiKey:'AIzaSyAP1YLsu21pSzMcAxHJtjjbtkefKjGeBCM',
+  authDomain:'pokemon-casino-super.firebaseapp.com',
+  databaseURL:'https://pokemon-casino-super-default-rtdb.firebaseio.com',
+  projectId:'pokemon-casino-super',
+  appId:'1:184626635570:web:403b5a4b5e8b1738a6ed2b'
+};
+const FIREBASE_SDK='https://www.gstatic.com/firebasejs/12.16.0/';
+const PUBLIC_URL='https://karacol107-alt.github.io/pokemon-casino-super/';
+const ROOM_ROOT='live',ROOM_SESSION_KEY='pcc-online-room',BID_EXTEND_MS=10000;
+
+function newRoom(){return {code:'',role:'local',playerName:'',uid:'',connected:false,error:''}}
+let onlineRoom=newRoom(),inviteCode='',localPlayerUid='',uiTimer=null,tickPhase='';
+let fb=null,fbLoading=null,serverOffset=0;
+let roomSubs=[],bidSub=null,sellSub=null;
+let roomBids={lotId:null,items:{}},roomMembers={},syncedKeys={},pendingSells=new Set(),aucBusy=false;
+
+const onlineReady=()=>Boolean(FIREBASE_CONFIG.apiKey&&FIREBASE_CONFIG.databaseURL);
+const isOnlineRoom=()=>onlineRoom.role!=='local'&&Boolean(onlineRoom.code);
+const isGuestRoom=()=>onlineRoom.role==='guest';
+const srvNow=()=>Date.now()+(isOnlineRoom()?serverOffset:0);
+const roomRef=path=>fb.ref(fb.db,`${ROOM_ROOT}/${onlineRoom.code}${path?'/'+path:''}`);
+const renderIfAuction=()=>{if(active==='d')render()};
+
+async function loadFb(){
+  if(fb)return fb;
+  if(!onlineReady())throw Error('オンライン機能の接続先がまだ設定されていません');
+  if(!fbLoading)fbLoading=(async()=>{
+    const [appMod,authMod,dbMod]=await Promise.all(['app','auth','database'].map(x=>import(`${FIREBASE_SDK}firebase-${x}.js`)));
+    const app=appMod.initializeApp(FIREBASE_CONFIG),auth=authMod.getAuth(app);
+    await auth.authStateReady();
+    const user=auth.currentUser||(await authMod.signInAnonymously(auth)).user;
+    const rdb=dbMod.getDatabase(app);
+    dbMod.onValue(dbMod.ref(rdb,'.info/serverTimeOffset'),s=>{serverOffset=Number(s.val())||0});
+    dbMod.onValue(dbMod.ref(rdb,'.info/connected'),s=>{
+      const next=Boolean(s.val());
+      if(next===onlineRoom.connected)return;
+      onlineRoom.connected=next;
+      if(isOnlineRoom())renderIfAuction();
+    });
+    fb={...dbMod,db:rdb,uid:user.uid};
+    return fb;
+  })();
+  try{return await fbLoading}catch(e){fbLoading=null;throw e}
 }
-function normalizeFbUrl(raw){
-  let s=String(raw||'').trim();
-  if(!s)return '';
-  const m=s.match(/https:\/\/[a-zA-Z0-9-]+\.(?:firebaseio\.com|firebasedatabase\.app)/);
-  if(m)return m[0].replace(/\/+$/,'');
-  return s.replace(/\/+$/,'');
+function roomErrorText(e){
+  const s=String(e?.code||e?.message||e);
+  if(/permission/i.test(s))return 'この操作は許可されていません（締め切り後、または権限がありません）';
+  if(/operation-not-allowed|admin-restricted|configuration-not-found/i.test(s))return 'Firebaseの匿名ログインが有効になっていません';
+  if(/network|fetch|import/i.test(s))return 'ネットワークに接続できません';
+  return e?.message||s;
+}
+
+function normalizeRoomState(raw){
+  const list=v=>Array.isArray(v)?v.filter(x=>x!=null):v&&typeof v==='object'?Object.values(v):[];
+  const auc={...raw};
+  for(const k of ['usedLotNames','bagPool','auctionHistory','winFeed','joinLogs','balances'])auc[k]=list(auc[k]);
+  auc.players=list(auc.players).map(p=>({...p,picks:list(p.picks)}));
+  auc.currentAuction=auc.currentAuction?{...auc.currentAuction,...(auc.currentAuction.isBag?{bagContents:list(auc.currentAuction.bagContents)}:{})}:null;
+  auc.blocked=auc.blocked||{};
+  auc.filter=auc.filter||{mega:'all',type:'*',maxBst:0};
+  return auc;
+}
+// 以前の版で端末に保存されたオークションを、参加者IDを使う形に直す
+function migrateAuction(auc){
+  if(!auc||auc.v===2)return auc||null;
+  const next=normalizeRoomState(auc);
+  next.v=2;
+  next.players=next.players.map(p=>({...p,uid:p.uid||uid(),picks:p.picks.map(x=>({...x,id:x.id||uid()}))}));
+  if(next.currentAuction){
+    const {highest,bids,...lot}=next.currentAuction;
+    next.currentAuction={...lot,bids:(Array.isArray(bids)?bids:[]).map(b=>({uid:next.players[b.player]?.uid,amount:b.amount,ts:new Date(b.date).getTime()||0})).filter(b=>b.uid)};
+  }
+  if(next.phase==='selling')next.sellPhaseId=next.sellPhaseId||uid();
+  delete next.autoNext;
+  return next;
+}
+const keySnapshot=auc=>Object.fromEntries(Object.entries(auc||{}).filter(([,v])=>v!==undefined).map(([k,v])=>[k,JSON.stringify(v)]));
+
+function readSession(){try{return JSON.parse(window.localStorage.getItem(ROOM_SESSION_KEY)||'null')}catch(e){return null}}
+function saveSession(v){try{v?window.localStorage.setItem(ROOM_SESSION_KEY,JSON.stringify(v)):window.localStorage.removeItem(ROOM_SESSION_KEY)}catch(e){}}
+
+function detachRoom(){
+  roomSubs.forEach(off=>off());roomSubs=[];
+  if(bidSub){bidSub.off();bidSub=null}
+  if(sellSub){sellSub.off();sellSub=null}
+  roomBids={lotId:null,items:{}};roomMembers={};syncedKeys={};pendingSells=new Set();aucBusy=false;
+}
+async function leaveRoom(message=''){
+  detachRoom();saveSession(null);
+  onlineRoom={...newRoom(),connected:onlineRoom.connected,playerName:onlineRoom.playerName,error:message};
+  state.auction=null;
+  await saveRender();
+}
+function attachRoom(code,role,name){
+  detachRoom();
+  onlineRoom={...onlineRoom,code,role,playerName:name,uid:fb.uid,error:''};
+  inviteCode='';
+  state.auction=null;
+  saveSession({code,name});
+  const fail=e=>{onlineRoom.error=roomErrorText(e);renderIfAuction()};
+  roomSubs.push(fb.onValue(roomRef('state'),snap=>{
+    if(!snap.exists()){
+      void leaveRoom(`ルーム [${code}] は閉じられました。`);
+      return;
+    }
+    state.auction=normalizeRoomState(snap.val());
+    syncedKeys=keySnapshot(state.auction);
+    const me=state.auction.players.find(p=>p.uid===onlineRoom.uid);
+    if(me)onlineRoom.playerName=me.name;
+    if(!isSellPhaseActive(state.auction))pendingSells.clear();
+    watchBids();watchSells();admitMembers();
+    renderIfAuction();
+  },fail));
+  if(role==='host')roomSubs.push(fb.onValue(roomRef('members'),snap=>{roomMembers=snap.val()||{};admitMembers()},fail));
+}
+function watchBids(){
+  const lotId=state.auction?.currentAuction?.id||null;
+  if((bidSub?.lotId||null)===lotId)return;
+  if(bidSub){bidSub.off();bidSub=null}
+  roomBids={lotId,items:{}};
+  if(!lotId)return;
+  const sub={lotId,off:()=>{}};bidSub=sub;
+  sub.off=fb.onValue(roomRef('bids/'+lotId),snap=>{
+    if(bidSub!==sub)return;
+    roomBids={lotId,items:snap.val()||{}};
+    refreshStage();
+  },e=>{onlineRoom.error=roomErrorText(e)});
+}
+// 売却希望は参加者が送り、主催者の端末が確認して反映する
+function watchSells(){
+  const id=onlineRoom.role==='host'&&state.auction?.phase==='selling'?state.auction.sellPhaseId:null;
+  if((sellSub?.id||null)===(id||null))return;
+  if(sellSub){sellSub.off();sellSub=null}
+  if(!id)return;
+  const sub={id,off:()=>{}};sellSub=sub;
+  sub.off=fb.onValue(roomRef('sells/'+id),snap=>{
+    if(sellSub!==sub)return;
+    void applySellRequests(snap.val());
+  });
+}
+async function applySellRequests(items){
+  const auc=state.auction;if(!auc||auc.phase!=='selling')return;
+  let changed=false;
+  for(const r of Object.values(items||{}).sort((a,b)=>a.ts-b.ts)){
+    if(auc.sellTimeEndsAt&&r.ts>=auc.sellTimeEndsAt)continue;
+    if(applySell(auc,r.uid,r.pickId))changed=true;
+  }
+  if(changed)await syncAuctionAfterChange();
+}
+function admitMembers(){
+  const auc=state.auction;
+  if(onlineRoom.role!=='host'||!auc)return;
+  let changed=false;
+  for(const [id,m] of Object.entries(roomMembers).sort((a,b)=>a[1].joinedAt-b[1].joinedAt)){
+    if(auc.blocked[id]&&m.joinedAt<=auc.blocked[id])continue;
+    const name=String(m.name||'').trim();if(!name)continue;
+    const same=auc.players.find(p=>p.name===name),mine=auc.players.find(p=>p.uid===id);
+    if(mine){
+      if(mine.name!==name&&!same){addJoinLog(auc,`${mine.name} が ${name} に名前を変更しました`);mine.name=name;changed=true}
+      continue;
+    }
+    if(same){
+      if(!same.reserved)continue;
+      same.uid=id;same.reserved=false;
+    }else{
+      if(auc.players.length>=40)continue;
+      auc.players.push({uid:id,name,picks:[]});
+      auc.balances.push(auc.budgetStart);
+    }
+    addJoinLog(auc,`${name} が参加しました`);
+    changed=true;
+  }
+  if(changed)queueMicrotask(()=>syncAuctionAfterChange());
+}
+function addJoinLog(auc,message){
+  auc.joinLogs=[...(auc.joinLogs||[]),{date:new Date().toISOString(),message}].slice(-15);
+}
+// 進行状態の保存。オンラインでは変わった項目だけを送る（ルール上、書けるのは主催者だけ）
+async function syncAuctionAfterChange(){
+  if(!isOnlineRoom()){await saveRender();return}
+  if(onlineRoom.role!=='host'||!state.auction)return;
+  const next=keySnapshot(state.auction),patch={};
+  for(const k of new Set([...Object.keys(next),...Object.keys(syncedKeys)])){
+    if(next[k]!==syncedKeys[k])patch[k]=next[k]===undefined?null:JSON.parse(next[k]);
+  }
+  if(!Object.keys(patch).length){renderIfAuction();return}
+  try{
+    await fb.update(roomRef('state'),patch);
+    onlineRoom.error='';
+  }catch(e){
+    onlineRoom.error='進行の保存に失敗しました：'+roomErrorText(e);
+    renderIfAuction();
+  }
+}
+
+async function joinAuctionRoom(){
+  const code=($('#auc-join-code')?.value||'').trim().toUpperCase();
+  const name=($('#auc-my-name')?.value||'').trim().slice(0,20);
+  if(!/^[A-Z0-9]{4,8}$/.test(code))return alert('ルームIDを入力してください');
+  if(!name)return alert('あなたのユーザー名を入力してください');
+  await enterRoom(code,name);
+}
+async function enterRoom(code,name){
+  if(aucBusy)return;
+  aucBusy=true;onlineRoom.error='';
+  try{
+    await loadFb();
+    const at=path=>fb.ref(fb.db,`${ROOM_ROOT}/${code}/${path}`);
+    const host=(await fb.get(at('hostUid'))).val();
+    if(!host){
+      if(readSession()?.code===code)saveSession(null);
+      throw Error(`ルーム [${code}] が見つかりません。IDを確認してください`);
+    }
+    const role=host===fb.uid?'host':'guest';
+    const players=normalizeRoomState((await fb.get(at('state'))).val()||{}).players;
+    const mine=players.find(p=>p.uid===fb.uid);
+    const same=players.find(p=>p.name===name);
+    if(same&&same.uid!==fb.uid&&!same.reserved)throw Error(`「${name}」はすでに使われています。別の名前にするか、本人の場合は主催者に「席を空ける」を押してもらってください`);
+    if(!mine||mine.name!==name)await fb.set(at('members/'+fb.uid),{name,joinedAt:fb.serverTimestamp()});
+    attachRoom(code,role,name);
+  }catch(e){
+    onlineRoom.error=roomErrorText(e);
+  }finally{
+    aucBusy=false;
+    renderIfAuction();
+  }
+}
+function checkUrlJoin(){
+  const session=readSession();
+  let code='';
+  try{code=(new URL(window.location.href).searchParams.get('room')||'').trim().toUpperCase()}catch(e){}
+  if(session?.code&&session.name&&(!code||code===session.code)){
+    onlineRoom.playerName=session.name;
+    active='d';inviteCode=session.code;
+    void enterRoom(session.code,session.name);
+  }else if(code){
+    inviteCode=code;active='d';
+  }
+}
+function inviteLink(){
+  const u=new URL(/^https?:$/.test(window.location.protocol)?window.location.origin+window.location.pathname:PUBLIC_URL);
+  u.searchParams.set('room',onlineRoom.code);
+  return u.toString();
+}
+
+// 1秒ごとに残り時間だけを書き換え、締め切りの瞬間に一度だけ画面を描き直す
+function startUiTick(){
+  if(uiTimer)clearInterval(uiTimer);
+  uiTimer=setInterval(()=>{
+    const auc=state?.auction;
+    if(active!=='d'||!auc)return;
+    const selling=auc.phase==='selling';
+    const endsAt=selling?auc.sellTimeEndsAt:lotView(auc)?.endsAt;
+    const r=formatRemainSec(endsAt);
+    const phase=`${selling?auc.sellPhaseId:auc.currentAuction?.id}:${r===0}`;
+    if(phase!==tickPhase){tickPhase=phase;render();return}
+    const badge=$(selling?'#sell-countdown-badge':'#auc-countdown-badge');
+    if(badge&&r>0){
+      badge.textContent=`⏱ 残り ${r} 秒`;
+      badge.style.background=r<=5?'var(--danger)':selling?'var(--purple)':'var(--blue)';
+    }
+  },250);
 }
 
 async function init(){
@@ -94,44 +337,39 @@ async function init(){
 }
 
 function applySettings(){document.body.classList.toggle('dark',state.settings.theme==='dark');const toggle=$('.theme-toggle');if(toggle){toggle.textContent=state.settings.theme==='dark'?'☀':'☾';toggle.setAttribute('aria-label',state.settings.theme==='dark'?'白背景に切り替える':'黒背景に切り替える')}document.documentElement.style.setProperty('--font',`${state.settings.fontSize||15}px`)}
-function nav(id){active=id;$$('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===id));render();window.scrollTo?.({top:0,behavior:'auto'})}
+function nav(id){active=id;dirtyInputs.clear();$$('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===id));render();window.scrollTo?.({top:0,behavior:'auto'})}
 function head(title,sub,tag=''){return `<div class="page-head"><div><div class="eyebrow">${tag||'POKÉMON CHAMPIONS CASINO'}</div><h1>${title}</h1><p>${sub||''}</p></div></div>`}
 function card(title,body,cls=''){return `<section class="card ${cls}"><h3>${title}</h3>${body}</section>`}
 function field(label,control){return `<div class="field"><label>${label}</label>${control}</div>`}
 function btn(text,act,cls=''){return `<button class="${cls}" data-act="${act}">${text}</button>`}
 
-// 入力中の入札額を他人の入札更新で上書きしないための保持処理
+// 描き直しの前後で、入力途中の値とカーソル位置を保つ
+function keepInputs(draw){
+  const activeId=document.activeElement?.id;
+  draw();
+  const lotId=state?.auction?.currentAuction?.id||null;
+  if(draftBidInput.lotId!==lotId)draftBidInput={lotId,value:'',dirty:false};
+  const bidEl=$('#auction-bid');
+  if(bidEl&&draftBidInput.dirty)bidEl.value=draftBidInput.value;
+  for(const [id,value] of dirtyInputs){const el=document.getElementById(id);if(el&&!el.disabled)el.value=value}
+  if(activeId&&document.activeElement?.id!==activeId)document.getElementById(activeId)?.focus({preventScroll:true});
+}
 function render(){
   const m=$('#main');if(!m)return;
-  const bidEl=$('#auction-bid');
-  const activeId=document.activeElement?.id;
-  const curLotId=state?.auction?.currentAuction?.id||null;
-  if(bidEl&&draftBidInput.lotId===curLotId&&(draftBidInput.dirty||activeId==='auction-bid')){
-    draftBidInput.value=bidEl.value;
-  }else if(draftBidInput.lotId!==curLotId){
-    draftBidInput={lotId:curLotId,value:'',dirty:false};
-  }
-
-  switch(active){
-    case'home':m.innerHTML=homePage();break;
-    case'a':m.innerHTML=aPage();break;
-    case'b':m.innerHTML=bPage();break;
-    case'c':m.innerHTML=cPage();break;
-    case'd':m.innerHTML=dPage();break;
-    case'e':m.innerHTML=ePage();break;
-    case'data':m.innerHTML=dataPage();break;
-    case'help':m.innerHTML=helpPage();break;
-    case'settings':m.innerHTML=settingsPage();break;
-    default:m.innerHTML=homePage();
-  }
-
-  const nextBidEl=$('#auction-bid');
-  if(nextBidEl&&draftBidInput.lotId===curLotId&&draftBidInput.dirty&&draftBidInput.value!==''){
-    nextBidEl.value=draftBidInput.value;
-  }
-  if(activeId==='auction-bid'&&nextBidEl){
-    nextBidEl.focus();
-  }
+  keepInputs(()=>{
+    switch(active){
+      case'home':m.innerHTML=homePage();break;
+      case'a':m.innerHTML=aPage();break;
+      case'b':m.innerHTML=bPage();break;
+      case'c':m.innerHTML=cPage();break;
+      case'd':m.innerHTML=dPage();break;
+      case'e':m.innerHTML=ePage();break;
+      case'data':m.innerHTML=dataPage();break;
+      case'help':m.innerHTML=helpPage();break;
+      case'settings':m.innerHTML=settingsPage();break;
+      default:m.innerHTML=homePage();
+    }
+  });
 }
 
 function homePage(){return `${head('Pokémon Champions Casino','企画・抽選・ドラフト・大会をまとめて管理。','LOCAL & ONLINE HUB')}<div class="hero"><h1>運と戦略で、自分だけのバトルを。</h1><p>基本機能は端末内で完結し、オークション（D）では招待URLからスマホ・PCで参加してリアルタイム入札＆定期売却フェーズ・福袋が可能です。</p></div><div class="stat-grid"><div class="stat"><b>${state.pokemon.length}</b><small>ポケモン記録</small></div><div class="stat"><b>${state.moves.length}</b><small>技</small></div><div class="stat"><b>${state.abilities.length}</b><small>特性</small></div><div class="stat"><b>${state.items.length}</b><small>道具名</small></div></div><div class="grid three">${card('🎯 A：企画ルーレット',`<p>重み付き抽選、お気に入り、保存、履歴。</p>${btn('企画を開く','go-a')}`)}${card('🎲 B：ポケモン・道具',`<p>重複なし抽選、チーム保存、画像出力。</p>${btn('抽選を開く','go-b','green')}`)}${card('⚔ C：ドラフト・対戦',`<p>スネーク・固定順・ランダム順、スカウト、ガチャ、対戦記録。</p>${btn('ドラフトを開く','go-c','orange')}`)}${card('💰 D：オークション',`<p>勝ち取りログ・入力値保持・出品上限・重複なし・時間切れロック・売却フェーズ・福袋。</p>${btn('オークションを開く','go-d','orange')}`)}${card('🏆 E：大会管理',`<p>11形式、対戦表、勝敗、順位、履歴。</p>${btn('大会を開く','go-e','purple')}`)}</div><h2 class="section-title">データの確認</h2><div class="notice">提供された6種類のデータを登録済みです。すぐに各機能を利用できます。更新・追加はデータ管理から行えます。</div><div class="footer">非公式の個人用ファンツール。ゲームとの直接連携はありません。</div>`}
@@ -147,41 +385,39 @@ function draftBoard(){let d=state.draft;return `<h2 class="section-title">進行
 // D：独立オークション画面
 function dPage(){
   const auc=state.auction;
-  const fbUrl=state.settings.firebaseUrl||'';
-  const isOnline=onlineRoom.role!=='local'&&onlineRoom.code;
-  const isGuest=onlineRoom.role==='guest';
+  const isOnline=isOnlineRoom();
+  const joining=Boolean(inviteCode)&&!isOnline;
+  const isGuest=isGuestRoom()||joining;
+  const seated=auc?.players.some(p=>p.uid===onlineRoom.uid);
 
-  return `${head('D：オークション','リアルタイム入札ログに誰が勝ち取ったかの情報も表示。入力中の入札額保持・出品上限・重複なし・時間切れロックに対応。','MODE D · AUCTION')}
+  return `${head('D：オークション','時間が来ると入札だけを自動で締め切り、落札の確定と次への進行は主催者が行います。','MODE D · AUCTION')}
   <div class="grid">
     <section class="card">
-      <h3>🌐 オンラインルーム接続・参加</h3>
-      ${!isGuest?`
-        <p>Firebase Realtime Database URLを設定すると、スマホや別PCとリアルタイムに入札状況を共有できます。</p>
-        ${field('Firebase Database URL',`<input id="auc-fb-url" placeholder="https://your-project-default-rtdb.firebaseio.com" value="${esc(fbUrl)}">`)}
-        <div class="actions">${btn('接続先を保存','auc-save-fb','secondary')}</div>
-        <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
-      `:`<input type="hidden" id="auc-fb-url" value="${esc(fbUrl)}">`}
-
+      <h3>🌐 オンラインルームに参加</h3>
+      ${onlineReady()?'':'<div class="notice">オンライン機能は準備中です。1端末用のルームはそのまま使えます。</div>'}
       <div class="row">
-        ${field('ルームID',`<input id="auc-join-code" placeholder="例：AB12CD" value="${esc(onlineRoom.code)}">`)}
-        ${field('あなたのユーザー名',`<input id="auc-my-name" placeholder="例：やますず" value="${esc(onlineRoom.playerName)}">`)}
+        ${field('ルームID',`<input id="auc-join-code" maxlength="8" placeholder="例：AB12CD" value="${esc(onlineRoom.code||inviteCode)}" ${isOnline?'disabled':''}>`)}
+        ${field('あなたのユーザー名',`<input id="auc-my-name" maxlength="20" placeholder="例：やますず" value="${esc(onlineRoom.playerName)}">`)}
       </div>
       <div class="actions">
-        ${btn(onlineRoom.playerName?'ユーザー名を更新／再入室':'ルームに参加する','auc-join-room','green')}
+        ${onlineReady()?btn(isOnline?'ユーザー名を更新':aucBusy?'接続中…':'ルームに参加する','auc-join-room','green'):''}
         ${isOnline?btn('招待URLをコピー','auc-copy-invite','secondary'):''}
         ${isOnline?btn('退室する','auc-leave-room','danger'):''}
+        ${joining?btn('参加をやめる','auc-cancel-invite','secondary'):''}
       </div>
-
       ${isOnline?`<div class="notice success">
-        <b>接続中：ルーム [${esc(onlineRoom.code)}]</b>（${onlineRoom.role==='host'?'主催者ホスト':'参加者'}：<b>${esc(onlineRoom.playerName||'未登録')}</b>）
+        <b>ルーム [${esc(onlineRoom.code)}]</b>（${onlineRoom.role==='host'?'主催者':'参加者'}：<b>${esc(onlineRoom.playerName)}</b>）
       </div>`:''}
-      ${onlineRoom.error?`<div class="notice"><b>通信エラー：</b>${esc(onlineRoom.error)}</div>`:''}
+      ${isOnline&&!onlineRoom.connected?'<div class="notice"><b>接続が切れています。</b>自動でつなぎ直しています…</div>':''}
+      ${isOnline&&isGuest&&auc&&!seated?'<div class="notice"><b>主催者の端末からの入室確認を待っています。</b>しばらく変わらない場合は、別の名前を試すか主催者に連絡してください。</div>':''}
+      ${onlineRoom.error?`<div class="notice"><b>お知らせ：</b>${esc(onlineRoom.error)}</div>`:''}
     </section>
 
     ${!isGuest?`<section class="card">
-      <h3>⚙ 新規ルーム作成（ホスト用）</h3>
-      ${field('主催者のユーザー名（自分の名前）',`<input id="auc-host-name" placeholder="例：やますず" value="${esc(onlineRoom.playerName||'主催者')}">`)}
-      ${field('事前登録する参加者（任意・1行に1人）',`<textarea style="min-height:56px" id="auc-extra-players" placeholder="招待URLから参加してもらう場合は空欄のままでOKです"></textarea>`)}
+      <h3>⚙ 新規ルーム作成（主催者用）</h3>
+      ${isOnline?'<p>いまのルームを閉じるか退室すると、新しいルームを作成できます。</p>':`
+      ${field('主催者のユーザー名（自分の名前）',`<input id="auc-host-name" maxlength="20" placeholder="例：やますず" value="${esc(onlineRoom.playerName||'主催者')}">`)}
+      ${field('事前登録する参加者（任意・1行に1人）',`<textarea style="min-height:56px" id="auc-extra-players" placeholder="オンラインでは、同じ名前で最初に入室した人の席になります。招待URLだけで参加してもらう場合は空欄でOKです"></textarea>`)}
       <div class="row">
         ${field('初期予算（オルカ / 0無制限）',`<input id="auc-budget" type="number" min="0" step="10000" value="${auc?.budgetStart??300000}">`)}
         ${field('最大獲得枠（0無制限）',`<input id="auc-max-picks" type="number" min="0" max="20" value="${auc?.maxPicks??6}">`)}
@@ -190,26 +426,26 @@ function dPage(){
       <div class="row">
         ${field('入札制限時間（秒 / 0なし）',`<input id="auc-timer-sec" type="number" min="0" max="300" step="5" value="${auc?.timerDuration??30}">`)}
         ${field('売却フェーズ間隔（何匹ごと / 0なし）',`<input id="auc-sell-interval" type="number" min="0" max="50" value="${auc?.sellInterval??5}">`)}
-        ${field('売却フェーズ制限時間（秒）',`<input id="auc-sell-duration" type="number" min="5" max="600" step="5" value="${auc?.sellDuration??120}">`)}
+        ${field('売却フェーズ制限時間（秒）',`<input id="auc-sell-duration" type="number" min="5" max="600" step="5" value="${auc?.sellDuration??30}">`)}
         ${field('福袋の登場間隔（何匹ごと / 0なし）',`<input id="auc-bag-interval" type="number" min="0" max="99" value="${auc?.bagInterval??10}">`)}
       </div>
       <div class="actions">
-        ${btn('オンラインルームを作成（待機状態）','auc-start-online','green')}
-        ${btn('ローカルルームを作成（1端末テスト）','auc-start-local','orange')}
-      </div>
+        ${onlineReady()?btn('オンラインルームを作成（待機状態）','auc-start-online','green'):''}
+        ${btn('ローカルルームを作成（1端末用）','auc-start-local','orange')}
+      </div>`}
     </section>`:`<section class="card">
       <h3>📱 参加ガイド</h3>
-      <p>1. 上の「あなたのユーザー名」に自分の名前を入れて<b>「ルームに参加する」</b>を押してください。</p>
-      <p>2. リアルタイム入札ログには入札履歴だけでなく、誰がどのポケモンを勝ち取ったかも表示されます。</p>
+      <p>1. 「あなたのユーザー名」に名前を入れて<b>「ルームに参加する」</b>を押してください。</p>
+      <p>2. 入札できるのは自分の名前だけです。時間が来ると入札は自動で締め切られます。</p>
+      <p>3. 落札の確定と次のポケモンへの進行は主催者が行います。</p>
     </section>`}
   </div>
-  ${auc?auctionBoard(auc):'<div class="empty">ルームはまだ作成されていません。主催者がルームを作成するか、ルームIDを入力して参加してください。</div>'}`;
+  ${joining?'':auc?auctionBoard(auc):isOnline?'<div class="empty">ルームの状態を読み込んでいます…</div>':'<div class="empty">ルームはまだ作成されていません。主催者がルームを作成するか、ルームIDを入力して参加してください。</div>'}`;
 }
 
 function formatRemainSec(endsAt){
   if(!endsAt)return null;
-  const diff=Math.ceil((endsAt-Date.now())/1000);
-  return diff>0?diff:0;
+  return Math.max(0,Math.ceil((endsAt-srvNow())/1000));
 }
 
 function halfRefund(price){
@@ -217,48 +453,123 @@ function halfRefund(price){
 }
 
 function isSellPhaseActive(auc){
-  return Boolean(auc?.phase==='selling' && (!auc?.sellTimeEndsAt || Date.now() < auc.sellTimeEndsAt));
+  return Boolean(auc?.phase==='selling'&&(!auc.sellTimeEndsAt||srvNow()<auc.sellTimeEndsAt));
 }
 
-function isLotExpired(a){
-  return Boolean(a?.endsAt && Date.now() >= a.endsAt);
+function bidProblem(auc,lot,playerUid,amount,top){
+  const i=auc.players.findIndex(p=>p.uid===playerUid);
+  if(i<0)return 'プレイヤー情報が見つかりません';
+  const add=lot.isBag?(lot.bagContents||[]).length:1,maxPicks=Number(auc.maxPicks)||0;
+  if(maxPicks>0&&auc.players[i].picks.length+add>maxPicks)return '最大獲得枠数を超えるため入札できません';
+  if(!Number.isInteger(amount)||amount<1000||amount%1000)return '入札額は1,000オルカ以上、1,000単位です';
+  if(auc.budgetEnabled&&amount>auc.balances[i])return '残り予算を超えています';
+  if(top&&amount<=top.amount)return `現在の最高入札額（${top.amount.toLocaleString()}オルカ）より高い金額で入札してください`;
+  return '';
 }
+// 入札をサーバー時刻の順に判定する。全端末が同じ計算をするので、最高額と締め切りは必ず一致する。
+// 残り10秒を切ってからの有効な入札は、締め切りを入札の10秒後まで延ばす。
+function lotView(auc){
+  const lot=auc?.currentAuction;if(!lot)return null;
+  const raw=isOnlineRoom()
+    ?Object.entries(roomBids.lotId===lot.id?roomBids.items:{}).map(([key,b])=>({...b,key}))
+    :(lot.bids||[]).map((b,i)=>({...b,key:String(i).padStart(6,'0')}));
+  raw.sort((x,y)=>x.ts-y.ts||(x.key<y.key?-1:1));
+  let endsAt=lot.endsAt||null,highest=null;
+  const bids=[];
+  for(const b of raw){
+    if(endsAt&&b.ts>=endsAt)continue;
+    if(bidProblem(auc,lot,b.uid,b.amount,highest))continue;
+    highest=b;bids.push(b);
+    if(endsAt&&endsAt<b.ts+BID_EXTEND_MS)endsAt=b.ts+BID_EXTEND_MS;
+  }
+  return {bids,highest,endsAt,closed:Boolean(lot.closedAt||(endsAt&&srvNow()>=endsAt))};
+}
+const playerName=(auc,id)=>auc.players.find(p=>p.uid===id)?.name||'不明';
 
 // リアルタイム入札ログと勝ち取りログを時系列で統合表示
-function buildLiveFeedEntries(auc,a){
-  const entries=[];
-  for(const b of (a?.bids||[])){
-    entries.push({
-      type:'bid',
-      player:b.player,
-      amount:b.amount,
-      date:b.date,
-      ts:new Date(b.date).getTime()||0
-    });
-  }
-  for(const w of (auc.winFeed||[])){
-    entries.push({
-      type:'win',
-      winnerName:w.winnerName,
-      pokemon:w.pokemon,
-      amount:w.amount,
-      skipped:Boolean(w.skipped),
-      date:w.date,
-      ts:new Date(w.date).getTime()||0
-    });
-  }
-  entries.sort((x,y)=>y.ts-x.ts);
-  return entries.slice(0,40);
+function buildLiveFeedEntries(auc,view){
+  const entries=(view?.bids||[]).map(b=>({type:'bid',...b}));
+  for(const w of (auc.winFeed||[]))entries.push({type:'win',...w,ts:new Date(w.date).getTime()||0});
+  return entries.sort((x,y)=>y.ts-x.ts);
+}
+
+// 入札が届いたときは出品欄だけを描き直し、主催者の設定欄などには触らない
+function refreshStage(){
+  const box=$('#auc-stage');
+  if(active!=='d'||!box||!state.auction||state.auction.phase==='selling')return renderIfAuction();
+  keepInputs(()=>{box.innerHTML=auctionStage(state.auction)});
+}
+
+function auctionStage(auc){
+  const a=auc.currentAuction,view=lotView(auc),isHost=!isGuestRoom(),isOnline=isOnlineRoom();
+  const isBagLot=Boolean(a?.isBag),top=view?.highest,closed=Boolean(view?.closed),r=auc.lastResult;
+  const curPoke=(a&&!isBagLot)?state.pokemon.find(p=>p.name===a.pokemon):null;
+  const remain=view?.endsAt?formatRemainSec(view.endsAt):null;
+  const myUid=isOnline?onlineRoom.uid:(auc.players.some(p=>p.uid===localPlayerUid)?localPlayerUid:auc.players[0]?.uid);
+  const choices=isOnline?auc.players.filter(p=>p.uid===myUid):auc.players;
+  const maxPicks=Number(auc.maxPicks)||0,balance=p=>auc.balances[auc.players.indexOf(p)];
+  const limit=lotLimitReached(auc);
+  const nextButtons=`<div class="actions">
+      ${auc.sellDue?btn(`💸 売却フェーズへ（${auc.sellDuration}秒）`,'auc-start-selltime','purple'):''}
+      ${limit?'':btn(auc.sellDue?'売却せずに次のポケモンへ':'▶ 次のポケモンへ','auc-next-lot',auc.sellDue?'secondary':'orange')}
+    </div>`;
+  const waiting=!auc.started?'<div class="empty" style="margin-top:10px">開始待機中です。オークション開始後にここにポケモンが表示されます。</div>'
+    :`${r?`<div class="result" id="auc-result" style="margin-top:10px">
+        <small>${r.skipped?'見送り':'落札決定'}</small>
+        <div style="font-size:20px"><b>${r.skipped?`⏭ ${esc(r.pokemon)} は入札がありませんでした`:`🏆 ${esc(r.winnerName)} が ${esc(r.pokemon)} を ${Number(r.amount).toLocaleString()} オルカで落札！`}</b></div>
+      </div>`:''}
+      ${limit?`<div class="notice">設定された出品ポケモン上限（${auc.maxLots}体）に達しました。</div>`:''}
+      ${isHost?`${auc.sellDue?`<p><b>${auc.completedCount}回終わりました。売却フェーズの区切りです。</b></p>`:''}${nextButtons}`:'<div class="empty" style="margin-top:10px">主催者が次へ進めるまでお待ちください。</div>'}`;
+
+  return `<section class="card">
+      <div class="row">
+        <h3 style="margin:0">${!a&&r?'結果':isBagLot?'🎁 福袋セット出品中！':'現在の出品ポケモン'}</h3>
+        ${closed?'<span class="pill" style="font-size:14px;font-weight:800;background:var(--danger);color:#fff">⛔ 入札終了</span>':remain!==null?`<span id="auc-countdown-badge" class="pill" style="font-size:14px;font-weight:800;background:${remain<=5?'var(--danger)':'var(--blue)'};color:#fff">⏱ 残り ${remain} 秒</span>`:''}
+      </div>
+      ${a?`<div class="result" style="margin-top:10px;${isBagLot?'border-color:var(--purple);background:rgba(129,85,184,0.08)':''}">
+        <div class="pokemon-card">
+          <b>${esc(a.pokemon)}</b>
+          <small>${isBagLot?`売却・スキップ済みの詰め合わせ（${(a.bagContents||[]).length}体セット／落札後に中身リセット）`:`No.${curPoke?.dex??a.dex??'不明'} · ${(curPoke?.types||[]).map(esc).join('・')||'タイプ不明'} · ${esc(a.sourceLabel||'出品')}`}</small>
+          ${isBagLot?`<small><b>中身：</b>${(a.bagContents||[]).map(x=>esc(x.name)).join('、')||'なし'}</small>`:(curPoke?`<small>種族値：${curPoke.stats.join('-')}（合計 ${sumStats(curPoke)}）</small><small>特性：${(curPoke.abilities||[]).map(esc).join('、')}</small>`:'')}
+        </div>
+        <div style="margin-top:12px;font-size:18px">
+          ${closed?'最終入札':'最高入札'}：<b id="auc-top">${top?`${esc(playerName(auc,top.uid))} ／ ${top.amount.toLocaleString()} オルカ`:closed?'入札なし':'まだ入札なし（開始 1,000 オルカ）'}</b>
+        </div>
+      </div>
+      <div id="auc-bid-controls" style="margin-top:14px">
+        ${closed?`<div class="notice"><b>⏰ 入札は締め切られました。</b>${isHost?'「落札を確定」を押してください。':'主催者が落札を確定するまでお待ちください。'}</div>`
+          :choices.length?`<div class="row">
+          ${field('入札プレイヤー',`<select id="auction-player" ${isOnline?'disabled':''}>${choices.map(p=>{
+            const overCap=maxPicks>0&&p.picks.length+(isBagLot?(a.bagContents||[]).length:1)>maxPicks;
+            const broke=auc.budgetEnabled&&balance(p)<1000;
+            return `<option value="${esc(p.uid)}" ${p.uid===myUid?'selected':''} ${overCap||broke?'disabled':''}>${esc(p.name)}（${overCap?'枠超過':broke?'予算不足':auc.budgetEnabled?'残 '+balance(p).toLocaleString()+' オルカ':'無制限'}）</option>`;
+          }).join('')}</select>`)}
+          ${field('入札額（1,000単位・入力中は他人入札で変わりません）',`<input id="auction-bid" type="number" min="1000" step="1000" value="${top?top.amount+1000:1000}">`)}
+        </div>`:''}
+        <div class="actions">
+          ${!closed&&choices.length?`${btn('入札する','auction-bid','orange')}${btn('+1,000で即入札','auction-bid-plus1k','green')}`:''}
+          ${isHost?btn(top?'🔨 落札を確定':'⏭ 見送りを確定','auction-close',closed?'orange':'secondary'):''}
+        </div>
+      </div>`:waiting}
+    </section>
+
+    <section class="card">
+      <h3>リアルタイム入札・勝ち取りログ</h3>
+      <div class="list">${buildLiveFeedEntries(auc,view).map(ev=>ev.type==='win'?`<div class="list-row" style="background:rgba(49,153,98,0.08)">
+            <div>${ev.skipped?`<b>⏭ ${esc(ev.pokemon)}</b>：入札なし・スキップ`:`<b>🏆 ${esc(ev.winnerName)}</b> が <b>${esc(ev.pokemon)}</b> を <b>${Number(ev.amount||0).toLocaleString()} オルカ</b> で勝ち取りました！`}<small>${dateLabel(ev.date)}</small></div>
+            <span class="pill" style="background:${ev.skipped?'var(--muted)':'var(--green)'};color:#fff">${ev.skipped?'スキップ':'勝ち取り'}</span>
+          </div>`:`<div class="list-row">
+          <div><b>${esc(playerName(auc,ev.uid))}</b>：${Number(ev.amount||0).toLocaleString()} オルカ<small>${dateLabel(ev.ts)}</small></div>
+          ${ev.key===top?.key?'<span class="pill" style="background:var(--orange);color:#fff">最高入札</span>':''}
+        </div>`).join('')||'<div class="empty">入札・勝ち取りログはまだありません</div>'}</div>
+    </section>`;
 }
 
 function auctionBoard(auc){
-  const a=auc.currentAuction;
-  const isGuest=onlineRoom.role==='guest';
-  const isOnline=onlineRoom.role!=='local'&&onlineRoom.code;
+  const isGuest=isGuestRoom();
+  const isOnline=isOnlineRoom();
   const maxPicks=Number(auc.maxPicks)||0;
   const maxLots=Number(auc.maxLots)||0;
-  const isBagLot=Boolean(a?.isBag);
-  const curPoke=(a&&!isBagLot)?state.pokemon.find(p=>p.name===a.pokemon):null;
   const filter=auc.filter||{mega:'all',type:'*',maxBst:0};
   const usedLotNames=new Set(auc.usedLotNames||[]);
   const manualCandidates=state.pokemon.filter(p=>!usedLotNames.has(p.name));
@@ -269,21 +580,11 @@ function auctionBoard(auc){
   const sellInterval=Number(auc.sellInterval)||0;
   const completedCount=Number(auc.completedCount)||0;
   const offeredCount=Number(auc.offeredCount)||0;
+  const selling=auc.phase==='selling';
   const sellActive=isSellPhaseActive(auc);
   const sellRemain=(sellActive&&auc.sellTimeEndsAt)?formatRemainSec(auc.sellTimeEndsAt):null;
 
-  let myIdx=onlineRoom.playerIdx;
-  if(isOnline&&onlineRoom.playerName){
-    const found=auc.players.findIndex(p=>p.name===onlineRoom.playerName);
-    if(found>=0)myIdx=found;
-  }
-
-  const remain=a?.endsAt?formatRemainSec(a.endsAt):null;
-  const expired=a?isLotExpired(a):false;
-  const defaultBidVal=a?.highest?a.highest.amount+1000:1000;
-  const feedEntries=buildLiveFeedEntries(auc,a);
-
-  return `<h2 class="section-title">オークション会場 ${isOnline?`<span class="badge">ROOM: ${esc(onlineRoom.code)}</span>`:'<span class="badge">LOCAL</span>'} ${!isStarted?'<span class="badge" style="background:var(--orange);color:#fff">開始待機中</span>':sellActive?'<span class="badge" style="background:var(--purple);color:#fff">💸 売却フェーズ画面</span>':'<span class="badge" style="background:var(--green);color:#fff">⚔ 入札フェーズ</span>'} <span class="badge" style="background:var(--blue);color:#fff">出品数：${offeredCount}${maxLots?'/'+maxLots:''}体</span> <span class="badge" style="background:var(--purple);color:#fff">🎁 福袋：${bagItems.length}体</span></h2>
+  return `<h2 class="section-title">オークション会場 ${isOnline?`<span class="badge">ROOM: ${esc(onlineRoom.code)}</span>`:'<span class="badge">LOCAL</span>'} ${!isStarted?'<span class="badge" style="background:var(--orange);color:#fff">開始待機中</span>':selling?'<span class="badge" style="background:var(--purple);color:#fff">💸 売却フェーズ画面</span>':'<span class="badge" style="background:var(--green);color:#fff">⚔ 入札フェーズ</span>'} <span class="badge" style="background:var(--blue);color:#fff">出品数：${offeredCount}${maxLots?'/'+maxLots:''}体</span> <span class="badge" style="background:var(--purple);color:#fff">🎁 福袋：${bagItems.length}体</span></h2>
 
   ${joinLogs.length?`<div class="notice success" style="padding:10px 14px">
     <b>📣 進行・参加ログ：</b> ${joinLogs.map(l=>`<span class="pill" style="background:var(--green);color:#fff">${esc(l.message)}</span>`).join(' ')}
@@ -303,7 +604,7 @@ function auctionBoard(auc){
     <div class="row">
       <div><b>主催者コントロール（出品上限・売却フェーズ・福袋管理）</b><small class="muted">出品：${offeredCount}${maxLots?'/'+maxLots:''}体 ／ 終了：${completedCount}回 ／ 売却間隔：${sellInterval?sellInterval+'回ごと（'+auc.sellDuration+'秒）':'手動のみ'}</small></div>
       <div class="row-actions">
-        ${!sellActive?btn(`💸 売却フェーズへ切替（${auc.sellDuration||30}秒）`,'auc-start-selltime','purple'):btn('⚔ 売却フェーズを終了して入札へ戻る','auc-end-selltime','orange')}
+        ${!selling&&isStarted&&!auc.currentAuction?btn(`💸 売却フェーズへ（${auc.sellDuration||30}秒）`,'auc-start-selltime','purple'):''}
         ${bagItems.length?btn(`🎁 今すぐ福袋（${bagItems.length}体）を出品`,'auc-force-bag','secondary'):''}
         ${bagItems.length?btn('🗑 福袋中身をリセット','auc-reset-bag','secondary'):''}
         ${btn('結果をチーム保存（Bへ）','auc-export-teams','green')}
@@ -314,15 +615,11 @@ function auctionBoard(auc){
     <div class="row" style="margin-top:10px">
       ${field('出品ポケモン上限（0無制限）',`<input id="auc-live-max-lots" type="number" min="0" max="200" value="${maxLots}">`)}
       ${field('売却フェーズ間隔（何匹ごと / 0なし）',`<input id="auc-live-sell-int" type="number" min="0" max="50" value="${sellInterval}">`)}
-      ${field('売却フェーズ制限時間（秒）',`<input id="auc-live-sell-dur" type="number" min="5" max="600" step="5" value="${auc.sellDuration??120}">`)}
+      ${field('売却フェーズ制限時間（秒）',`<input id="auc-live-sell-dur" type="number" min="5" max="600" step="5" value="${auc.sellDuration??30}">`)}
       ${field('福袋の登場間隔（何匹ごと / 0なし）',`<input id="auc-live-bag-int" type="number" min="0" max="99" value="${bagInterval}">`)}
       <div class="fit" style="align-self:flex-end;margin-bottom:12px">${btn('ルール設定を反映','auc-update-rules','secondary')}</div>
     </div>
-    <div class="inline-check" style="margin:0 0 8px 0">
-      <input type="checkbox" id="auc-auto-next" ${auc.autoNext!==false?'checked':''}>
-      <label for="auc-auto-next">落札確定後に自動で次のポケモンを出品する（出品上限に達した場合は自動出品を停止）</label>
-    </div>
-    ${!sellActive?`<div class="grid" style="margin-top:6px">
+    ${!selling?`<div class="grid" style="margin-top:6px">
       <div style="background:var(--panel2);padding:13px;border-radius:12px">
         <b>① 条件付きランダム出品（未出品ポケモンのみ）</b>
         <div class="row">
@@ -340,96 +637,42 @@ function auctionBoard(auc){
     </div>`:''}
   </section>`:''}
 
-  ${sellActive?`
+  ${selling?`
   <section class="card" style="border:3px solid var(--purple);background:rgba(129,85,184,0.06);margin-bottom:17px">
     <div class="row">
       <div>
         <div class="row">
           <h2 style="margin:0;color:var(--purple)">💸 売却フェーズ（${completedCount}回目区切り）</h2>
-          ${sellRemain!==null?`<span id="sell-countdown-badge" class="pill" style="font-size:17px;font-weight:800;background:${sellRemain<=5?'var(--danger)':'var(--purple)'};color:#fff">⏱ 残り ${sellRemain} 秒</span>`:''}
+          ${!sellActive?'<span class="pill" style="font-size:17px;font-weight:800;background:var(--danger);color:#fff">⛔ 売却終了</span>':sellRemain!==null?`<span id="sell-countdown-badge" class="pill" style="font-size:17px;font-weight:800;background:${sellRemain<=5?'var(--danger)':'var(--purple)'};color:#fff">⏱ 残り ${sellRemain} 秒</span>`:''}
         </div>
-        <p>現在は売却専用画面です。手放したいポケモンの <b>「半額売却」</b> ボタンを押すと、落札額の50%が返還されます（福袋から獲得したポケモンは再度福袋には入りません）。</p>
+        <p>${!sellActive?`売却の受付は終了しました。${isGuest?'主催者が入札へ戻すまでお待ちください。':'「入札へ戻る」を押すと続けられます。'}`:`現在は売却専用画面です。手放したいポケモンの <b>「半額売却」</b> ボタンを押すと、落札額の50%が返還されます（福袋から獲得したポケモンは再度福袋には入りません）。`}</p>
       </div>
-      ${!isGuest?`<div class="fit">${btn('⚔ 売却フェーズを終了して入札へ戻る','auc-end-selltime','orange')}</div>`:''}
+      ${!isGuest?`<div class="fit">${btn('⚔ 入札へ戻る','auc-end-selltime',sellActive?'secondary':'orange')}</div>`:''}
     </div>
   </section>
   `:`
-  <div class="grid">
-    <section class="card">
-      <div class="row">
-        <h3 style="margin:0">${isBagLot?'🎁 福袋セット出品中！':'現在の出品ポケモン'}</h3>
-        ${remain!==null?`<span id="auc-countdown-badge" class="pill" style="font-size:14px;font-weight:800;background:${expired?'var(--danger)':remain<=5?'var(--danger)':'var(--blue)'};color:#fff">${expired?'⛔ 時間切れ・入札終了':'⏱ 残り '+remain+' 秒'}</span>`:''}
-      </div>
-      ${a?`<div class="result" style="margin-top:10px;${isBagLot?'border-color:var(--purple);background:rgba(129,85,184,0.08)':''}">
-        <div class="pokemon-card">
-          <b>${esc(a.pokemon)}</b>
-          <small>${isBagLot?`売却・スキップ済みの詰め合わせ（${(a.bagContents||[]).length}体セット／落札後に中身リセット）`:`No.${curPoke?.dex??a.dex??'不明'} · ${(curPoke?.types||[]).map(esc).join('・')||'タイプ不明'} · ${esc(a.sourceLabel||'出品')}`}</small>
-          ${isBagLot?`<small><b>中身：</b>${(a.bagContents||[]).map(x=>esc(x.name)).join('、')||'なし'}</small>`:(curPoke?`<small>種族値：${curPoke.stats.join('-')}（合計 ${sumStats(curPoke)}）</small><small>特性：${(curPoke.abilities||[]).map(esc).join('、')}</small>`:'')}
-        </div>
-        <div style="margin-top:12px;font-size:18px">
-          最高入札：<b>${a.highest?`${esc(auc.players[a.highest.player]?.name||'不明')} ／ ${a.highest.amount.toLocaleString()} オルカ（同額は先着優先）`:'まだ入札なし（開始 1,000 オルカ）'}</b>
-        </div>
-      </div>`:`<div class="empty" style="margin-top:10px">${maxLots>0&&offeredCount>=maxLots?'設定された出品ポケモン上限（'+maxLots+'体）に達しました。':isStarted?'現在出品中のポケモンはありません。主催者が次のポケモンを出品するまでお待ちください。':'開始待機中です。オークション開始後にここにポケモンが表示されます。'}</div>`}
-
-      ${a?`<div id="auc-bid-controls" style="margin-top:14px">
-        ${expired?'<div class="notice"><b>⏰ 制限時間が終了したため、この出品の入札は締め切られました。</b>主催者が落札確定を行ってください。</div>':''}
-        <div class="row">
-          ${field('入札プレイヤー',`<select id="auction-player" ${expired||(isGuest&&onlineRoom.playerName)?'disabled':''}>${auc.players.map((p,i)=>{
-            const picksLen=(p.picks||[]).length;
-            const addLen=isBagLot?(a.bagContents||[]).length:1;
-            const overCap=maxPicks>0&&(picksLen+addLen)>maxPicks;
-            const broke=auc.budgetEnabled&&(auc.balances[i]<1000);
-            const sel=myIdx===i;
-            return `<option value="${i}" ${sel?'selected':''} ${(overCap||broke)?'disabled':''}>${esc(p.name)}（${overCap?'枠超過':broke?'予算不足':auc.budgetEnabled?'残 '+auc.balances[i].toLocaleString()+' オルカ':'無制限'}）</option>`;
-          }).join('')}</select>`)}
-          ${field('入札額（1,000単位・入力中は他人入札で変わりません）',`<input id="auction-bid" type="number" min="1000" step="1000" value="${defaultBidVal}" ${expired?'disabled':''}>`)}
-        </div>
-        <div class="actions">
-          <button class="orange" data-act="auction-bid" ${expired?'disabled':''}>入札する</button>
-          <button class="green" data-act="auction-bid-plus1k" ${expired?'disabled':''}>+1,000で即入札</button>
-          ${!isGuest?btn('落札確定／スキップ','auction-close','secondary'):''}
-        </div>
-      </div>`:''}
-    </section>
-
-    <section class="card">
-      <h3>リアルタイム入札・勝ち取りログ</h3>
-      <div class="list">${feedEntries.map((ev)=>{
-        if(ev.type==='win'){
-          return `<div class="list-row" style="background:rgba(49,153,98,0.08)">
-            <div>${ev.skipped?`<b>⏭ ${esc(ev.pokemon)}</b>：入札なし・スキップ`:`<b>🏆 ${esc(ev.winnerName)}</b> が <b>${esc(ev.pokemon)}</b> を <b>${Number(ev.amount||0).toLocaleString()} オルカ</b> で勝ち取りました！`}<small>${dateLabel(ev.date)}</small></div>
-            <span class="pill" style="background:${ev.skipped?'var(--muted)':'var(--green)'};color:#fff">${ev.skipped?'スキップ':'勝ち取り'}</span>
-          </div>`;
-        }
-        const isTop=a?.highest&&a.highest.player===ev.player&&a.highest.amount===ev.amount;
-        return `<div class="list-row">
-          <div><b>${esc(auc.players[ev.player]?.name||'不明')}</b>：${Number(ev.amount||0).toLocaleString()} オルカ<small>${dateLabel(ev.date)}</small></div>
-          ${isTop?'<span class="pill" style="background:var(--orange);color:#fff">最高入札（先着）</span>':''}
-        </div>`;
-      }).join('')||'<div class="empty">入札・勝ち取りログはまだありません</div>'}</div>
-    </section>
-  </div>
+  <div class="grid" id="auc-stage">${auctionStage(auc)}</div>
   `}
 
-  <h2 class="section-title">参加プレイヤー一覧（${auc.players.length}人・${sellActive?'💸 半額売却受付中':'通常の入札フェーズ中'}）</h2>
+  <h2 class="section-title">参加プレイヤー一覧（${auc.players.length}人・${sellActive?'💸 半額売却受付中':selling?'売却の受付終了':'入札フェーズ'}）</h2>
   <div class="grid">${auc.players.map((p,i)=>{
     const picks=p.picks||[];
     const full=maxPicks>0&&picks.length>=maxPicks;
-    const isMe=isOnline&&onlineRoom.playerName===p.name;
-    const canSell=sellActive&&(!isGuest||isMe);
+    const isMe=isOnline&&onlineRoom.uid===p.uid;
+    const canSell=sellActive&&(!isOnline||isMe);
     return `<div class="card" style="${isMe?'border:2px solid var(--blue)':''}">
       <div class="row">
-        <div><b>${esc(p.name)}</b> ${isMe?'<span class="badge" style="background:var(--blue);color:#fff">あなた</span>':''}</div>
+        <div><b>${esc(p.name)}</b> ${isMe?'<span class="badge" style="background:var(--blue);color:#fff">あなた</span>':''}${p.reserved?'<span class="badge">入室待ち</span>':''}</div>
         <div class="row-actions">
           <span class="pill">${auc.budgetEnabled?'残 '+auc.balances[i].toLocaleString()+' オルカ':'無制限'} · ${picks.length}${maxPicks?'/'+maxPicks:''}体 ${full?'(上限)':''}</span>
-          ${!isGuest&&auc.players.length>1?`<button class="danger" data-act="auc-kick-player" data-index="${i}">除外</button>`:''}
+          ${!isGuest&&isOnline&&!isMe&&!p.reserved?`<button class="secondary" data-act="auc-release-seat" data-player="${esc(p.uid)}">席を空ける</button>`:''}${!isGuest&&!isMe&&auc.players.length>1?`<button class="danger" data-act="auc-kick-player" data-player="${esc(p.uid)}">除外</button>`:''}
         </div>
       </div>
-      <div class="list" style="margin-top:8px">${picks.map((pk,pkIdx)=>{
+      <div class="list" style="margin-top:8px">${picks.map(pk=>{
         const refund=halfRefund(pk.price);
         return `<div class="list-row">
           <div><b>${esc(pk.name)}</b><small>${pk.price?'落札 '+pk.price.toLocaleString()+' オルカ':''}${pk.fromBag?' · 🎁 福袋産（再投入なし）':''}</small></div>
-          ${canSell?`<button class="purple" data-act="auc-sell-pick" data-player="${i}" data-pick="${pkIdx}">半額売却 (+${refund.toLocaleString()})</button>`:''}
+          ${canSell?`<button class="purple" data-act="auc-sell-pick" data-player="${esc(p.uid)}" data-pick="${esc(pk.id)}" ${pendingSells.has(pk.id)?'disabled':''}>${pendingSells.has(pk.id)?'売却処理中…':`半額売却 (+${refund.toLocaleString()})`}</button>`:''}
         </div>`;
       }).join('')||'<small class="muted">獲得ポケモンなし</small>'}</div>
     </div>`;
@@ -438,123 +681,27 @@ function auctionBoard(auc){
   <h2 class="section-title">🎁 現在の福袋ストック（${bagItems.length}体・${bagInterval?bagInterval+'回ごとに登場＆落札後リセット':'手動出品待ち'}）</h2>
   ${bagItems.length?`<div class="list">${bagItems.map(x=>`<div class="list-row"><b>${esc(x.name)}</b><small>${esc(x.reason||'売却・スキップ')}</small></div>`).join('')}</div>`:'<div class="empty">現在、福袋の中身は空です（通常獲得の売却・スキップされたポケモンがここに入ります）</div>'}
 
-  ${auc.auctionHistory?.length?`<h2 class="section-title">落札・売却・スキップ履歴</h2><div class="list">${auc.auctionHistory.slice().reverse().map(x=>`<div class="list-row"><b>${esc(x.pokemon)}</b><small>${x.sold?(x.noBagReadd?'💸 '+esc(x.winnerName||'')+' が '+x.amount.toLocaleString()+' オルカで半額売却（福袋産のため再投入なし）':'💸 '+esc(x.winnerName||'')+' が '+x.amount.toLocaleString()+' オルカで半額売却（福袋へ）'):x.winner===null?'⏭ 入札なし・スキップ（福袋へ）':esc(x.winnerName||auc.players[x.winner]?.name||'')+' が '+x.amount.toLocaleString()+' オルカで落札'}</small></div>`).join('')}</div>`:''}`;
+  ${auc.auctionHistory?.length?`<h2 class="section-title">落札・売却・スキップ履歴</h2><div class="list">${auc.auctionHistory.slice().reverse().map(x=>`<div class="list-row"><b>${esc(x.pokemon)}</b><small>${x.sold?(x.noBagReadd?'💸 '+esc(x.winnerName||'')+' が '+x.amount.toLocaleString()+' オルカで半額売却（福袋産のため再投入なし）':'💸 '+esc(x.winnerName||'')+' が '+x.amount.toLocaleString()+' オルカで半額売却（福袋へ）'):!x.winnerName?'⏭ 入札なし・スキップ（福袋へ）':esc(x.winnerName)+' が '+x.amount.toLocaleString()+' オルカで落札'}</small></div>`).join('')}</div>`:''}`;
 }
 
 function ePage(){const formats=['チーム総当たり','個人総当たり','ノックアウト','トーナメント','勝ち点制','勝率ランキング','シングル・ダブル混合','3体固定選出','勝利数ポイントレース','敗者交代制','1体中心チーム戦'];const defaultPlayers=prefillTournamentPlayers||(state.auction?state.auction.players.map(p=>p.name).join('\n'):'');return `${head('E：大会管理','11種類の形式に対応。対戦表の生成、勝敗入力、途中参加・離脱、順位管理。','MODE E')}<section class="card"><h3>大会を作成</h3>${field('大会形式',`<select id="t-format">${formats.map((x,i)=>`<option value="${i}">${x}</option>`).join('')}</select>`)}${field('参加者（1行に1人、2〜40人）',`<textarea id="t-players" placeholder="プレイヤーA&#10;プレイヤーB&#10;プレイヤーC&#10;プレイヤーD">${esc(defaultPlayers)}</textarea>`)}<div class="row">${field('シード',`<select id="t-seed"><option value="random">ランダム</option><option value="manual">入力順（手動）</option></select>`)}${field('対戦',`<select id="t-game"><option value="single">シングル</option><option value="double">ダブル</option><option value="mixed">混合</option></select>`)}</div>${btn('大会・対戦表を作成','t-create','purple')}</section>${state.tournamentImageHistory?.length?`<h2 class="section-title">大会結果画像の履歴（直近3件）</h2><div class="list">${state.tournamentImageHistory.map(x=>`<div class="list-row"><div><b>${esc(x.name)}</b><small>${dateLabel(x.date)}</small></div><button class="secondary" data-act="t-image-show" data-id="${x.id}">表示</button></div>`).join('')}</div>`:''}${state.tournaments.length?`<h2 class="section-title">保存中・過去の大会</h2><div class="list">${state.tournaments.map(t=>`<div class="list-row"><div><b>${esc(t.name)}</b><small>${esc(t.formatName)} · ${dateLabel(t.date)} · ${t.players.length}人</small></div><div class="row-actions"><button class="secondary" data-act="t-open" data-id="${t.id}">開く</button><button class="danger" data-act="t-del" data-id="${t.id}">削除</button></div></div>`).join('')}</div>`:'<div class="empty">大会履歴はありません</div>'}<div id="t-detail"></div>`}
 
 function dataPage(){const kinds=[['pokemon','ポケモン'],['moves','技'],['abilities','特性'],['items','道具・きのみ'],['ideas','企画'],['weightData','重さデータ']];const opts=kinds.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('');const stats=kinds.map(x=>`<div class="stat"><b>${(state[x[0]]||[]).length}</b><small>${x[1]}</small></div>`).join('');return `${head('データ管理','CSVを読み込んで、アプリ内の抽選・検索・大会機能に反映します。','DATA CENTER')}<div class="notice">6種類のマスターデータを初期登録済みです。CSVはこの端末のブラウザ内に保存されます。読み込み前に内容を確認し、必ず元CSVとJSONバックアップを保管してください。</div><div class="stat-grid">${stats}</div><div class="grid"><section class="card"><h3>CSVを読み込む</h3><p>1種類ずつ読み込みます。1行目は列名（ヘッダー）にしてください。</p>${field('データの種類',`<select id="csv-import-kind">${opts}</select>`)}<input type="file" id="csv-import-file" accept=".csv,text/csv"><div class="actions">${btn('CSVを確認して読み込む','csv-import','green')}</div><p class="small muted">同じ名前のデータは既存レコードを更新し、新しい名前は追加します。読み込み前に件数と重複数を確認します。</p></section><section class="card"><h3>CSVテンプレート</h3><p>必要な列名を含む空のテンプレートをダウンロードできます。</p>${field('種類',`<select id="csv-template-kind">${opts}</select>`)}${btn('テンプレートをダウンロード','csv-template','secondary')}</section></div><div class="grid"><section class="card"><h3>データ検索・確認</h3>${field('種類',`<select id="data-kind">${opts}</select>`)}${field('キーワード',`<input id="data-query" placeholder="名前・タイプ・効果など">`)}${btn('検索','data-search')}<div id="data-results"></div></section><section class="card"><h3>CSVを書き出す</h3>${field('種類',`<select id="csv-kind">${opts}</select>`)}${btn('CSVをダウンロード','csv-export','secondary')}</section></div><div class="grid"><section class="card"><h3>JSONバックアップ</h3><p>マスターデータ、設定、チーム、履歴、大会の情報をまとめて保存します。</p>${btn('バックアップを保存','backup','green')}</section><section class="card"><h3>JSON復元</h3><p>バックアップの内容で現在のデータを置き換えます。復元前に現在の状態を保存してください。</p><input type="file" id="restore-file" accept=".json,application/json">${btn('バックアップを復元','restore','danger')}</section></div>`}
-function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','リアルタイム入札ログに誰が勝ち取ったかの情報も表示されます。入力中の入札額保持・出品上限・一度出たポケモンの再登場防止・時間切れロックに対応しています。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
+function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
 function downloadTemplate(){const kind=$('#csv-template-kind')?.value||'pokemon';const headers={pokemon:['dex','name','form','types','stats','abilities','height','weight','generation','evolution','classification','normalColor','shinyColor'],moves:['name','type','category','power','accuracy','pp','contact','protect','target','effect'],abilities:['name','effect','pokemon'],items:['name','kind','effect','acquisition'],ideas:['category','name','weight'],weightData:['rank','dex','name','baseStats','weightKg','sourceColumn6']};const csv='\ufeff'+headers[kind].map(csvCell).join(',')+'\r\n';download(csv,`PCC_${kind}_template.csv`,'text/csv;charset=utf-8')}
 function settingsPage(){return `${head('設定','表示・操作・保存の設定。','SETTINGS')}<section class="card"><h3>表示設定</h3>${field('テーマ',`<select id="set-theme"><option value="light" ${state.settings.theme==='light'?'selected':''}>白・ライト</option><option value="dark" ${state.settings.theme==='dark'?'selected':''}>黒・ダーク</option></select>`)}${field('文字サイズ',`<select id="set-font"><option value="13">小さめ</option><option value="15" ${state.settings.fontSize===15?'selected':''}>標準</option><option value="17">大きめ</option><option value="19">特大</option></select>`)}<div class="inline-check"><input type="checkbox" id="set-anim" ${state.settings.animations?'checked':''}><label for="set-anim">抽選演出を有効にする</label></div><div class="inline-check"><input type="checkbox" id="set-skip" ${state.settings.skip?'checked':''}><label for="set-skip">抽選結果をすぐ表示する</label></div>${btn('設定を保存','settings-save')}</section><section class="card"><h3>履歴保持数</h3>${field('企画・ポケモン・道具の履歴',`<select id="set-history"><option value="1" ${(state.settings.historyLimit||5)===1?'selected':''}>1件</option><option value="2" ${(state.settings.historyLimit||5)===2?'selected':''}>2件</option><option value="3" ${(state.settings.historyLimit||5)===3?'selected':''}>3件</option><option value="4" ${(state.settings.historyLimit||5)===4?'selected':''}>4件</option><option value="5" ${(state.settings.historyLimit||5)===5?'selected':''}>5件</option></select>`)}<p>古い履歴から削除します。</p>${btn('履歴保持数を保存','history-limit-save','secondary')}${btn('古い履歴を整理','trim-history','secondary')}</section>`}
 
-function startUiTick(){
-  if(onlineRoom.uiTimer)clearInterval(onlineRoom.uiTimer);
-  onlineRoom.uiTimer=setInterval(async ()=>{
-    if(active!=='d'||!state?.auction)return;
-    const auc=state.auction;
-    if(auc.phase!=='selling'&&auc.currentAuction?.endsAt){
-      const badge=$('#auc-countdown-badge');
-      const r=formatRemainSec(auc.currentAuction.endsAt);
-      if(r<=0){
-        render();
-        return;
-      }
-      if(badge){
-        badge.textContent=`⏱ 残り ${r} 秒`;
-        badge.style.background=r<=5?'var(--danger)':'var(--blue)';
-      }
-    }
-    if(auc.phase==='selling'&&auc.sellTimeEndsAt){
-      const sBadge=$('#sell-countdown-badge');
-      if(Date.now()>=auc.sellTimeEndsAt){
-        await finishSellPhase(true);
-      }else if(sBadge){
-        const sr=formatRemainSec(auc.sellTimeEndsAt);
-        sBadge.textContent=`⏱ 残り ${sr} 秒`;
-        sBadge.style.background=sr<=5?'var(--danger)':'var(--purple)';
-      }
-    }
-  },1000);
-}
-
-async function pushOnlineAuction(aucData){
-  const base=normalizeFbUrl(state.settings.firebaseUrl);
-  if(!base||!onlineRoom.code)return;
-  onlineRoom.syncing=true;
-  try{
-    const res=await fetch(`${base}/rooms/${onlineRoom.code}.json`,{
-      method:'PUT',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...aucData,updatedAt:Date.now()})
-    });
-    if(!res.ok)throw Error(`HTTP ${res.status}`);
-    onlineRoom.error='';
-    onlineRoom.lastJson=JSON.stringify(aucData);
-  }catch(e){
-    onlineRoom.error='送信失敗: '+e.message+'（FirebaseのURLやルール設定を確認してください）';
-  }finally{
-    onlineRoom.syncing=false;
-  }
-}
-
-async function fetchOnlineAuction(){
-  const base=normalizeFbUrl(state.settings.firebaseUrl);
-  if(!base||!onlineRoom.code||onlineRoom.syncing)return null;
-  try{
-    const res=await fetch(`${base}/rooms/${onlineRoom.code}.json`);
-    if(!res.ok)throw Error(`HTTP ${res.status}`);
-    const data=await res.json();
-    if(!data){
-      if(onlineRoom.role==='guest')onlineRoom.error='指定されたルームが見つかりません。';
-      return null;
-    }
-    onlineRoom.error='';
-    const clean=normalizeAuctionBids({...data});delete clean.updatedAt;
-    const str=JSON.stringify(clean);
-    if(str!==onlineRoom.lastJson){
-      onlineRoom.lastJson=str;
-      state.auction=clean;
-      await writeState();
-      if(active==='d'){
-        const selEl=$('#auction-player');
-        if(selEl&&!onlineRoom.playerName)onlineRoom.playerIdx=Number(selEl.value)||0;
-        render();
-      }
-    }
-    return clean;
-  }catch(e){
-    onlineRoom.error='受信失敗: '+e.message;
-    return null;
-  }
-}
-
-function startOnlineSync(){
-  stopOnlineSync();
-  fetchOnlineAuction();
-  onlineRoom.timer=setInterval(fetchOnlineAuction,1500);
-}
-function stopOnlineSync(){
-  if(onlineRoom.timer){clearInterval(onlineRoom.timer);onlineRoom.timer=null;}
-}
-
 document.addEventListener('input',e=>{
+  if(active!=='d'||!e.target.id)return;
   if(e.target.id==='auction-bid'){
-    draftBidInput={
-      lotId:state?.auction?.currentAuction?.id||null,
-      value:e.target.value,
-      dirty:true
-    };
+    draftBidInput={lotId:state?.auction?.currentAuction?.id||null,value:e.target.value,dirty:true};
+  }else if(e.target.id!=='auction-player'&&e.target.closest('#main')){
+    dirtyInputs.set(e.target.id,e.target.value);
   }
 });
 
-document.addEventListener('change',async e=>{
-  if(e.target.id==='auction-player'){
-    onlineRoom.playerIdx=Number(e.target.value)||0;
-  }else if(e.target.id==='auc-auto-next'&&state.auction){
-    state.auction.autoNext=e.target.checked;
-    await syncAuctionAfterChange();
-  }
+document.addEventListener('change',e=>{
+  if(e.target.id==='auction-player')localPlayerUid=e.target.value;
 });
 
 document.addEventListener('click',async e=>{if(bootPromise)await bootPromise;const navButton=e.target.closest?.('[data-nav]');if(navButton){e.preventDefault();nav(navButton.dataset.nav);return;}const b=e.target.closest?.('[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id;try{switch(a){
@@ -566,33 +713,30 @@ case'history-show':showHistory(b.dataset.key,Number(b.dataset.index));break;case
 case'start-draft':startDraft();break;case'draft-pick':draftPick(Number(b.dataset.player));break;case'end-draft':state.draft=null;await saveRender();break;
 
 // オークションアクション（D画面）
-case'auc-save-fb':state.settings.firebaseUrl=normalizeFbUrl($('#auc-fb-url').value);await saveRender();alert('Firebase接続先URLを保存しました');break;
 case'auc-start-local':await startAuction(false);break;
 case'auc-start-online':await startAuction(true);break;
 case'auc-begin':await beginAuction();break;
-case'auc-start-selltime':await enterSellPhase(null,true);break;
-case'auc-end-selltime':await finishSellPhase(false);break;
-case'auc-sell-pick':await sellAuctionPick(Number(b.dataset.player),Number(b.dataset.pick));break;
+case'auc-next-lot':await nextAuctionLot();break;
+case'auc-start-selltime':await enterSellPhase();break;
+case'auc-end-selltime':await finishSellPhase();break;
+case'auc-sell-pick':await sellAuctionPick(b.dataset.player,b.dataset.pick);break;
 case'auc-update-rules':await updateAuctionRules();break;
 case'auc-force-bag':await forceBagLot();break;
 case'auc-reset-bag':await resetBagPool();break;
 case'auc-join-room':await joinAuctionRoom();break;
-case'auc-leave-room':stopOnlineSync();onlineRoom={code:'',role:'local',playerName:'',playerIdx:0,timer:null,uiTimer:onlineRoom.uiTimer,lastJson:'',syncing:false,error:''};render();break;
+case'auc-leave-room':if(confirm(onlineRoom.role==='host'?'退室しますか？ルームは残り、同じ端末から同じルームIDで参加すると主催者として再開できます。':'退室しますか？'))await leaveRoom();break;
+case'auc-cancel-invite':inviteCode='';onlineRoom.error='';render();break;
 case'auc-copy-invite':{
-  const base=normalizeFbUrl(state.settings.firebaseUrl);
-  const u=new URL(window.location.href.split('?')[0]);
-  if(base)u.searchParams.set('fb',base);
-  u.searchParams.set('room',onlineRoom.code);
-  const link=u.toString();
+  const link=inviteLink();
   try{await navigator.clipboard.writeText(link);alert('招待URLをコピーしました！参加者に送ってください：\n'+link)}catch{prompt('以下の招待URLをコピーして共有してください',link)}
   break;
 }
-case'auc-kick-player':await aucKickPlayer(Number(b.dataset.index));break;
+case'auc-kick-player':await aucKickPlayer(b.dataset.player);break;
+case'auc-release-seat':await releaseSeat(b.dataset.player);break;
 case'auc-draw-random':await aucDrawRandom();break;
 case'auc-manual-lot':await aucManualLot();break;
 case'auction-bid':await auctionBid('custom');break;
 case'auction-bid-plus1k':await auctionBid('plus1k');break;
-case'auction-cancel':await auctionCancel();break;
 case'auction-close':await auctionClose();break;
 case'auc-export-teams':await aucExportTeams();break;
 case'auc-to-tournament':{
@@ -601,7 +745,14 @@ case'auc-to-tournament':{
   nav('e');
   break;
 }
-case'auc-end':stopOnlineSync();state.auction=null;await saveRender();break;
+case'auc-end':{
+  if(!confirm(isOnlineRoom()?'ルームを閉じますか？全員の画面からルームが消え、元に戻せません。結果を残す場合は先に「結果をチーム保存」を押してください。':'ルームを閉じますか？'))break;
+  if(isOnlineRoom()){
+    try{await fb.remove(roomRef(''))}catch(err){alert('ルームを閉じられませんでした：'+roomErrorText(err));break}
+  }
+  if(state.auction||isOnlineRoom())await leaveRoom();
+  break;
+}
 
 case'scout':scout();break;case'gacha':gacha();break;case'battle-save':saveBattle();break;case'battle-del':state.battleHistory=state.battleHistory.filter(x=>x.id!==id);await saveRender();break;
 case't-create':createTournament();break;case't-open':openTournament(id);break;case't-del':state.tournaments=state.tournaments.filter(x=>x.id!==id);await saveRender();break;case't-add-player':tAddPlayer(id);break;case't-save-selection':saveTournamentSelection(id,Number(b.dataset.player));break;case't-leave-player':tLeavePlayer(id,Number(b.dataset.player));break;case't-result':tResult(id,Number(b.dataset.match),b.dataset.result);break;case't-edit-match':editMatch(id,Number(b.dataset.match));break;case't-tiebreak':tiebreak(id);break;case't-export':exportTournamentPNG(id);break;case't-image-show':showTournamentImage(id);break;
@@ -624,510 +775,367 @@ function startDraft(){let names=$('#draft-players').value.split(/\n/).map(x=>x.t
 function draftPick(i){let d=state.draft;if(!d)return;if(d.round>=d.rounds)return alert('設定した指名ラウンドが終了しています');if(d.order[d.pickIndex]!==i)return alert('現在の指名順ではありません');let used=new Set(d.players.flatMap(p=>p.picks.map(x=>x.dex)));let name=$(`#draft-choice-${i}`)?.value;let p=state.pokemon.find(x=>x.name===name&&!used.has(x.dex));if(!p)return alert('指名可能なポケモンがありません');d.players[i].picks.push(p);d.pickIndex++;if(d.pickIndex>=d.players.length){d.pickIndex=0;d.round++;if(d.mode==='snake')d.order.reverse();if(d.mode==='random')d.order=shuffle(d.players.map((_,i)=>i))}saveRender()}
 
 async function startAuction(isOnline){
-  if(isOnline){
-    const url=normalizeFbUrl($('#auc-fb-url').value);
-    if(!url)return alert('先にFirebase Database URLを入力してください');
-    state.settings.firebaseUrl=url;
-  }
-  const hostName=($('#auc-host-name')?.value||'').trim()||'主催者';
-  const extras=($('#auc-extra-players')?.value||'').split(/\n/).map(x=>x.trim()).filter(Boolean);
+  if(aucBusy)return;
+  if(state.auction&&!confirm('いまのオークションを破棄して、新しいルームを作成しますか？'))return;
+  const hostName=(($('#auc-host-name')?.value||'').trim()||'主催者').slice(0,20);
+  const extras=($('#auc-extra-players')?.value||'').split(/\n/).map(x=>x.trim().slice(0,20)).filter(Boolean);
   const names=[...new Set([hostName,...extras])];
   if(!isOnline&&names.length<2)return alert('ローカル1端末モードでは参加者を2人以上入力してください');
   if(names.length>40)return alert('参加者は最大40人までです');
 
-  const budgetStart=Math.max(0,Number($('#auc-budget').value)??300000);
-  const maxPicks=Math.max(0,Number($('#auc-max-picks').value)||0);
-  const maxLots=Math.max(0,Number($('#auc-max-lots')?.value)||0);
-  const timerDuration=Math.max(0,Number($('#auc-timer-sec').value)||0);
-  const sellInterval=Math.max(0,Number($('#auc-sell-interval')?.value)??5);
-  const sellDuration=Math.max(5,Number($('#auc-sell-duration')?.value)??120);
-  const bagInterval=Math.max(0,Number($('#auc-bag-interval')?.value)??10);
-
+  const num=(id,min)=>Math.max(min,Number($(id)?.value)||0);
+  const budgetStart=num('#auc-budget',0);
   const auc={
+    v:2,
     id:uid(),
     started:false,
     phase:'bidding',
-    autoNext:true,
     offeredCount:0,
     completedCount:0,
-    maxLots,
+    maxLots:num('#auc-max-lots',0),
     usedLotNames:[],
-    sellInterval,
-    sellDuration,
+    sellInterval:num('#auc-sell-interval',0),
+    sellDuration:num('#auc-sell-duration',5),
     sellTimeEndsAt:null,
-    bagInterval,
+    sellPhaseId:null,
+    sellDue:false,
+    bagInterval:num('#auc-bag-interval',0),
     bagPool:[],
-    players:names.map(name=>({name,picks:[]})),
+    players:names.map(name=>({uid:uid(),name,picks:[]})),
     budgetEnabled:budgetStart>0,
     budgetStart,
-    maxPicks,
-    timerDuration,
+    maxPicks:num('#auc-max-picks',0),
+    timerDuration:num('#auc-timer-sec',0),
     balances:names.map(()=>budgetStart),
     filter:{mega:'all',type:'*',maxBst:0},
     currentAuction:null,
+    lastResult:null,
     auctionHistory:[],
     winFeed:[],
+    blocked:{},
     joinLogs:[{date:new Date().toISOString(),message:`${hostName} がルームを作成しました（参加待機中・初期予算 ${budgetStart.toLocaleString()}オルカ）`}]
   };
+  dirtyInputs.clear();
   draftBidInput={lotId:null,value:'',dirty:false};
-  state.auction=auc;
-  if(isOnline){
-    onlineRoom.code=roomCode();
-    onlineRoom.role='host';
-    onlineRoom.playerName=hostName;
-    onlineRoom.playerIdx=0;
-    await pushOnlineAuction(auc);
-    startOnlineSync();
-  }else{
-    stopOnlineSync();
-    onlineRoom={code:'',role:'local',playerName:hostName,playerIdx:0,timer:null,uiTimer:onlineRoom.uiTimer,lastJson:'',syncing:false,error:''};
+  if(!isOnline){
+    detachRoom();
+    onlineRoom={...newRoom(),connected:onlineRoom.connected,playerName:hostName};
+    localPlayerUid=auc.players[0].uid;
+    state.auction=auc;
+    await saveRender();
+    return;
   }
-  await saveRender();
+  aucBusy=true;onlineRoom.error='';
+  try{
+    await loadFb();
+    auc.players[0].uid=fb.uid;
+    auc.players.slice(1).forEach(p=>{p.reserved=true});
+    const code=roomCode();
+    await fb.set(fb.ref(fb.db,`${ROOM_ROOT}/${code}`),{
+      hostUid:fb.uid,
+      createdAt:fb.serverTimestamp(),
+      members:{[fb.uid]:{name:hostName,joinedAt:fb.serverTimestamp()}},
+      state:JSON.parse(JSON.stringify(auc))
+    });
+    attachRoom(code,'host',hostName);
+  }catch(e){
+    onlineRoom.error='ルームを作成できませんでした：'+roomErrorText(e);
+  }finally{
+    aucBusy=false;
+    render();
+  }
+}
+
+function openLot(auc,lot){
+  auc.started=true;
+  auc.phase='bidding';
+  auc.sellTimeEndsAt=null;
+  auc.sellPhaseId=null;
+  auc.sellDue=false;
+  auc.lastResult=null;
+  auc.currentAuction=lot;
+  draftBidInput={lotId:lot.id,value:'',dirty:false};
 }
 
 async function beginAuction(){
-  const auc=state.auction;if(!auc)return;
+  const auc=state.auction;if(!auc||auc.started)return;
   if(auc.players.length<2)return alert('参加者が2人以上揃ってから開始してください');
-  auc.started=true;
-  auc.phase='bidding';
-  auc.joinLogs=auc.joinLogs||[];
-  auc.joinLogs.push({date:new Date().toISOString(),message:'オークションが開始されました！'});
-  if(!auc.currentAuction){
-    auc.currentAuction=makeNextLot(auc,auc.filter||{mega:'all',type:'*',maxBst:0},'ランダム選出');
-  }
+  const lot=makeNextLot(auc,auc.filter,'ランダム選出');
+  if(!lot)return alert('出品できるポケモンがありません');
+  openLot(auc,lot);
+  addJoinLog(auc,'オークションが開始されました！');
   await syncAuctionAfterChange();
 }
 
-async function enterSellPhase(customSec=null,manual=false){
-  const auc=state.auction;if(!auc)return;
-  const sec=Math.max(5,Number(customSec??auc.sellDuration)??120);
+// 主催者が「次のポケモンへ」を押したときだけ、次を出品する
+async function nextAuctionLot(){
+  const auc=state.auction;if(!auc||!auc.started||auc.currentAuction||auc.phase==='selling')return;
+  const lot=makeNextLot(auc,auc.filter,'ランダム選出');
+  if(!lot)return alert(lotLimitReached(auc)?`出品ポケモン上限（${auc.maxLots}体）に達しています`:'条件に一致する未出品のポケモンが残っていません');
+  openLot(auc,lot);
+  await syncAuctionAfterChange();
+}
+
+function lotLimitReached(auc){
+  const max=Number(auc.maxLots)||0;
+  return max>0&&(Number(auc.offeredCount)||0)>=max;
+}
+
+async function enterSellPhase(){
+  const auc=state.auction;if(!auc||auc.phase==='selling')return;
+  if(auc.currentAuction)return alert('先に、出品中のポケモンの落札を確定してください');
+  const sec=Math.max(5,Number(auc.sellDuration)||30);
   auc.phase='selling';
-  auc.sellDuration=sec;
-  auc.sellTimeEndsAt=Date.now()+sec*1000;
-  auc.joinLogs=auc.joinLogs||[];
-  auc.joinLogs.push({date:new Date().toISOString(),message:`💸 ${manual?'主催者が':auc.completedCount+'回終了区切りで'}売却フェーズ（${sec}秒）へ切り替えました！`});
-  if(auc.joinLogs.length>15)auc.joinLogs=auc.joinLogs.slice(-15);
+  auc.sellDue=false;
+  auc.sellPhaseId=uid();
+  auc.sellTimeEndsAt=srvNow()+sec*1000;
+  addJoinLog(auc,`💸 売却フェーズ（${sec}秒）を開始しました！`);
   await syncAuctionAfterChange();
 }
 
-async function finishSellPhase(byTimeout=false){
-  const auc=state.auction;if(!auc)return;
-  if(auc.phase!=='selling')return;
+async function finishSellPhase(){
+  if(state.auction?.phase!=='selling')return;
+  if(isSellPhaseActive(state.auction)&&!confirm('まだ売却の時間が残っています。終了して入札に戻りますか？'))return;
+  const auc=state.auction;if(auc?.phase!=='selling')return;
   auc.phase='bidding';
   auc.sellTimeEndsAt=null;
-  auc.joinLogs=auc.joinLogs||[];
-  auc.joinLogs.push({date:new Date().toISOString(),message:byTimeout?'⏰ 売却フェーズの時間が終了！入札フェーズへ戻ります':'⚔ 売却フェーズを終了し、入札フェーズへ戻ります'});
-  if(auc.joinLogs.length>15)auc.joinLogs=auc.joinLogs.slice(-15);
-  if(!auc.currentAuction&&auc.autoNext!==false){
-    auc.currentAuction=makeNextLot(auc,auc.filter||{mega:'all',type:'*',maxBst:0},'ランダム選出');
-  }
+  auc.sellPhaseId=null;
+  addJoinLog(auc,'⚔ 売却フェーズを終了し、入札へ戻りました');
   await syncAuctionAfterChange();
 }
 
 async function updateAuctionRules(){
   const auc=state.auction;if(!auc)return;
-  const mLots=Math.max(0,Number($('#auc-live-max-lots')?.value)||0);
-  const sInt=Math.max(0,Number($('#auc-live-sell-int')?.value)||0);
-  const sDur=Math.max(5,Number($('#auc-live-sell-dur')?.value)||120);
-  const bInt=Math.max(0,Number($('#auc-live-bag-int')?.value)||0);
-  auc.maxLots=mLots;
-  auc.sellInterval=sInt;
-  auc.sellDuration=sDur;
-  auc.bagInterval=bInt;
+  const num=(id,min)=>Math.max(min,Number($(id)?.value)||0);
+  auc.maxLots=num('#auc-live-max-lots',0);
+  auc.sellInterval=num('#auc-live-sell-int',0);
+  auc.sellDuration=num('#auc-live-sell-dur',5);
+  auc.bagInterval=num('#auc-live-bag-int',0);
+  dirtyInputs.clear();
   await syncAuctionAfterChange();
-  alert('進行ルール（出品上限・売却間隔・売却時間・福袋間隔）を反映しました');
+  if(!onlineRoom.error)alert('進行ルール（出品上限・売却間隔・売却時間・福袋間隔）を反映しました');
 }
 
 async function forceBagLot(){
-  const auc=state.auction;if(!auc)return;
-  const bag=auc.bagPool||[];
-  if(!bag.length)return alert('福袋に入っているポケモンがありません');
-  const maxLots=Number(auc.maxLots)||0;
-  if(maxLots>0&&(Number(auc.offeredCount)||0)>=maxLots)return alert(`出品ポケモン上限（${maxLots}体）に達しています`);
-  if(auc.currentAuction&&!confirm('現在出品中のポケモンを破棄して、福袋を出品しますか？'))return;
-  auc.started=true;
-  auc.phase='bidding';
+  if(!state.auction)return;
+  if(!(state.auction.bagPool||[]).length)return alert('福袋に入っているポケモンがありません');
+  if(lotLimitReached(state.auction))return alert(`出品ポケモン上限（${state.auction.maxLots}体）に達しています`);
+  if(state.auction.currentAuction&&!confirm('現在出品中のポケモンを破棄して、福袋を出品しますか？'))return;
+  const auc=state.auction;
   auc.offeredCount=(Number(auc.offeredCount)||0)+1;
-  auc.currentAuction=buildBagLot(auc);
-  draftBidInput={lotId:auc.currentAuction.id,value:'',dirty:false};
+  openLot(auc,buildBagLot(auc));
   await syncAuctionAfterChange();
 }
 
 async function resetBagPool(){
-  const auc=state.auction;if(!auc)return;
-  if(!confirm('現在の福袋ストックを空にリセットしますか？'))return;
+  if(!state.auction||!confirm('現在の福袋ストックを空にリセットしますか？'))return;
+  const auc=state.auction;
   auc.bagPool=[];
-  auc.joinLogs=auc.joinLogs||[];
-  auc.joinLogs.push({date:new Date().toISOString(),message:'🗑 福袋の中身がリセットされました'});
-  if(auc.joinLogs.length>15)auc.joinLogs=auc.joinLogs.slice(-15);
+  addJoinLog(auc,'🗑 福袋の中身がリセットされました');
   await syncAuctionAfterChange();
+}
+
+function buildLot(auc,data){
+  const dur=Number(auc.timerDuration)||0;
+  return {id:uid(),isBag:false,...data,openedAt:new Date(srvNow()).toISOString(),endsAt:dur>0?srvNow()+dur*1000:null};
 }
 
 function buildBagLot(auc){
   const items=[...(auc.bagPool||[])];
-  const dur=Number(auc.timerDuration)||0;
-  return {
-    id:uid(),
-    isBag:true,
-    pokemon:`🎁 福袋セット（${items.length}体）`,
-    dex:'BAG',
-    bagContents:items,
-    highest:null,
-    bids:[],
-    sourceLabel:'売却・スキップ済み詰め合わせ',
-    openedAt:new Date().toISOString(),
-    endsAt:dur>0?Date.now()+dur*1000:null
-  };
+  return buildLot(auc,{isBag:true,pokemon:`🎁 福袋セット（${items.length}体）`,dex:'BAG',bagContents:items,sourceLabel:'売却・スキップ済み詰め合わせ'});
 }
 
 function makeNextLot(auc,filter,label){
-  const maxLots=Number(auc.maxLots)||0;
-  const curOffered=Number(auc.offeredCount)||0;
-  if(maxLots>0&&curOffered>=maxLots)return null;
-
+  if(lotLimitReached(auc))return null;
   const nextNum=(Number(auc.completedCount)||0)+1;
   const bagInterval=Number(auc.bagInterval)||0;
-  const bag=auc.bagPool||[];
-  if(bagInterval>0&&nextNum%bagInterval===0&&bag.length>0){
-    auc.offeredCount=curOffered+1;
+  if(bagInterval>0&&nextNum%bagInterval===0&&(auc.bagPool||[]).length>0){
+    auc.offeredCount=(Number(auc.offeredCount)||0)+1;
     return buildBagLot(auc);
   }
-
-  const usedLots=new Set(auc.usedLotNames||[]);
-  const pool=availablePokemon(filter).filter(p=>!usedLots.has(p.name));
+  const used=new Set(auc.usedLotNames||[]);
+  const pool=availablePokemon(filter).filter(p=>!used.has(p.name));
   if(!pool.length)return null;
-  const p=rand(pool);
-  usedLots.add(p.name);
-  auc.usedLotNames=[...usedLots];
-  auc.offeredCount=curOffered+1;
-
-  const dur=Number(auc.timerDuration)||0;
-  return {id:uid(),isBag:false,fromBag:false,pokemon:p.name,dex:p.dex,highest:null,bids:[],sourceLabel:label,openedAt:new Date().toISOString(),endsAt:dur>0?Date.now()+dur*1000:null};
+  return offerPokemon(auc,rand(pool),label);
+}
+function offerPokemon(auc,p,label){
+  auc.usedLotNames=[...(auc.usedLotNames||[]),p.name];
+  auc.offeredCount=(Number(auc.offeredCount)||0)+1;
+  return buildLot(auc,{pokemon:p.name,dex:p.dex,sourceLabel:label});
 }
 
-async function sellAuctionPick(playerIdx,pickIdx){
-  const auc=state.auction;if(!auc)return;
-  if(onlineRoom.role!=='local'&&onlineRoom.code)await fetchOnlineAuction();
-  const latest=state.auction;
-  if(!isSellPhaseActive(latest))return alert('売却フェーズ中のみ半額売却ができます');
-  const p=latest.players[playerIdx];
-  if(!p||!p.picks?.[pickIdx])return alert('対象のポケモンが見つかりません');
-
-  const isGuest=onlineRoom.role==='guest';
-  if(isGuest&&onlineRoom.playerName!==p.name)return alert('自分の獲得ポケモンのみ売却できます');
-
-  const target=p.picks[pickIdx];
-  const refund=halfRefund(target.price);
-  const noBagReadd=Boolean(target.fromBag);
-  if(!confirm(`「${target.name}」を半額の ${refund.toLocaleString()} オルカで売却しますか？${noBagReadd?'\n※福袋から獲得したポケモンのため、再度福袋には入りません。':'\n※売却されたポケモンは福袋に入ります（一度出たポケモンとして再出品はされません）。'}`))return;
-
-  p.picks.splice(pickIdx,1);
-  if(latest.budgetEnabled){
-    latest.balances[playerIdx]=(latest.balances[playerIdx]||0)+refund;
-  }
-
-  latest.bagPool=latest.bagPool||[];
-  if(!noBagReadd){
-    latest.bagPool.push({name:target.name,dex:target.dex,reason:`${p.name}が半額売却`});
-  }
-
-  latest.auctionHistory=latest.auctionHistory||[];
-  latest.auctionHistory.push({pokemon:target.name,dex:target.dex,winner:playerIdx,winnerName:p.name,amount:refund,sold:true,noBagReadd,date:new Date().toISOString()});
-  latest.joinLogs=latest.joinLogs||[];
-  latest.joinLogs.push({date:new Date().toISOString(),message:`💸 ${p.name} が ${target.name} を ${refund.toLocaleString()}オルカで売却${noBagReadd?'（福袋産のため再投入なし）':'（福袋へ追加）'}`});
-  if(latest.joinLogs.length>15)latest.joinLogs=latest.joinLogs.slice(-15);
-
-  await syncAuctionAfterChange();
+function applySell(auc,playerUid,pickId){
+  const i=auc.players.findIndex(p=>p.uid===playerUid),p=auc.players[i];
+  const k=p?p.picks.findIndex(x=>x.id===pickId):-1;
+  if(k<0)return false;
+  const target=p.picks[k],refund=halfRefund(target.price),noBagReadd=Boolean(target.fromBag);
+  p.picks.splice(k,1);
+  if(auc.budgetEnabled)auc.balances[i]=(auc.balances[i]||0)+refund;
+  if(!noBagReadd)auc.bagPool=[...(auc.bagPool||[]),{name:target.name,dex:target.dex,reason:`${p.name}が半額売却`}];
+  auc.auctionHistory=[...(auc.auctionHistory||[]),{pokemon:target.name,dex:target.dex,winnerName:p.name,amount:refund,sold:true,noBagReadd,date:new Date().toISOString()}];
+  addJoinLog(auc,`💸 ${p.name} が ${target.name} を ${refund.toLocaleString()}オルカで売却${noBagReadd?'（福袋産のため再投入なし）':'（福袋へ追加）'}`);
+  return true;
 }
 
-async function joinAuctionRoom(){
-  const url=normalizeFbUrl($('#auc-fb-url')?.value||state.settings.firebaseUrl);
-  if(!url)return alert('Firebase Database URLが未設定です。招待URLから開き直すかURLを入力してください');
-  state.settings.firebaseUrl=url;
-
-  const code=($('#auc-join-code')?.value||'').trim().toUpperCase();
-  if(!code)return alert('ルームIDを入力してください');
-
-  const myName=($('#auc-my-name')?.value||'').trim();
-  if(!myName)return alert('あなたのユーザー名を入力してください');
-
-  onlineRoom.code=code;
-  if(onlineRoom.role!=='host')onlineRoom.role='guest';
-  onlineRoom.playerName=myName;
-  onlineRoom.lastJson='';
-
-  const remote=await fetchOnlineAuction();
-  if(!remote){
-    render();
+async function sellAuctionPick(playerUid,pickId){
+  if(!isSellPhaseActive(state.auction))return alert('売却フェーズ中のみ半額売却ができます');
+  if(isOnlineRoom()&&playerUid!==onlineRoom.uid)return alert('自分の獲得ポケモンのみ売却できます');
+  const target=state.auction.players.find(p=>p.uid===playerUid)?.picks.find(x=>x.id===pickId);
+  if(!target)return alert('対象のポケモンが見つかりません');
+  if(!confirm(`「${target.name}」を半額の ${halfRefund(target.price).toLocaleString()} オルカで売却しますか？${target.fromBag?'\n※福袋から獲得したポケモンのため、再度福袋には入りません。':'\n※売却されたポケモンは福袋に入ります（一度出たポケモンとして再出品はされません）。'}`))return;
+  const auc=state.auction;
+  if(!isSellPhaseActive(auc))return alert('売却の時間が終了しました');
+  if(isGuestRoom()){
+    if(!onlineRoom.connected)return alert('接続が切れています。つながってからもう一度お試しください');
+    pendingSells.add(pickId);render();
+    try{
+      await fb.set(fb.push(roomRef('sells/'+auc.sellPhaseId)),{uid:fb.uid,pickId,ts:fb.serverTimestamp()});
+    }catch(e){
+      pendingSells.delete(pickId);render();
+      alert('売却できませんでした：'+roomErrorText(e));
+    }
     return;
   }
-
-  remote.players=remote.players||[];
-  remote.balances=remote.balances||[];
-  remote.joinLogs=remote.joinLogs||[];
-
-  let idx=remote.players.findIndex(p=>p.name===myName);
-  if(idx<0){
-    if(remote.players.length>=40)return alert('ルームの定員（40人）に達しています');
-    remote.players.push({name:myName,picks:[]});
-    remote.balances.push(remote.budgetStart??300000);
-    idx=remote.players.length-1;
-    remote.joinLogs.push({date:new Date().toISOString(),message:`${myName} が参加しました`});
-    if(remote.joinLogs.length>15)remote.joinLogs=remote.joinLogs.slice(-15);
-    state.auction=remote;
-    await pushOnlineAuction(remote);
-  }
-  onlineRoom.playerIdx=idx;
-  await writeState();
-  startOnlineSync();
-  render();
+  if(applySell(auc,playerUid,pickId))await syncAuctionAfterChange();
 }
 
-async function aucKickPlayer(idx){
-  const auc=state.auction;if(!auc)return;
-  const target=auc.players[idx];
-  if(!target)return;
-  if(!confirm(`「${target.name}」を参加者リストから除外しますか？`))return;
-  auc.players.splice(idx,1);
-  auc.balances.splice(idx,1);
-  auc.joinLogs=auc.joinLogs||[];
-  auc.joinLogs.push({date:new Date().toISOString(),message:`${target.name} が退出しました`});
-  if(auc.currentAuction){
-    auc.currentAuction.bids=(auc.currentAuction.bids||[]).filter(b=>b.player!==idx).map(b=>({...b,player:b.player>idx?b.player-1:b.player}));
-    auc.currentAuction.highest=null;
-    for(const b of auc.currentAuction.bids){
-      if(!auc.currentAuction.highest||b.amount>auc.currentAuction.highest.amount)auc.currentAuction.highest={player:b.player,amount:b.amount};
-    }
-  }
+async function aucKickPlayer(playerUid){
+  const target=state.auction?.players.find(p=>p.uid===playerUid);if(!target)return;
+  if(!confirm(`「${target.name}」を参加者リストから除外しますか？\n獲得済みのポケモンも消え、同じ端末からは再参加できなくなります。`))return;
+  const auc=state.auction,i=auc.players.findIndex(p=>p.uid===playerUid);if(i<0)return;
+  auc.players.splice(i,1);
+  auc.balances.splice(i,1);
+  if(isOnlineRoom())auc.blocked={...auc.blocked,[playerUid]:Number.MAX_SAFE_INTEGER};
+  addJoinLog(auc,`${target.name} が退出しました`);
   await syncAuctionAfterChange();
 }
 
-async function syncAuctionAfterChange(){
-  await saveRender();
-  if(onlineRoom.role!=='local'&&onlineRoom.code&&state.auction){
-    await pushOnlineAuction(state.auction);
-  }
+// 端末を替えた人などが、同じ名前で入り直して席（残高・獲得ポケモン）を引き継げるようにする
+async function releaseSeat(playerUid){
+  const target=state.auction?.players.find(p=>p.uid===playerUid);if(!target)return;
+  if(state.auction.currentAuction)return alert('出品中は変更できません。落札を確定してから行ってください');
+  if(!confirm(`「${target.name}」の席を空けますか？\n次に同じ名前で参加した人が、残高と獲得ポケモンを引き継ぎます。`))return;
+  const auc=state.auction,p=auc.players.find(x=>x.uid===playerUid);if(!p)return;
+  auc.blocked={...auc.blocked,[playerUid]:srvNow()};
+  p.uid=uid();
+  p.reserved=true;
+  await syncAuctionAfterChange();
 }
 
 async function aucDrawRandom(){
-  const auc=state.auction;if(!auc)return;
-  const maxLots=Number(auc.maxLots)||0;
-  if(maxLots>0&&(Number(auc.offeredCount)||0)>=maxLots)return alert(`出品ポケモン上限（${maxLots}体）に達しています`);
-  if(auc.currentAuction&&!confirm('現在出品中のポケモンを破棄して、新しい条件で抽選しますか？'))return;
+  if(!state.auction)return;
+  if(lotLimitReached(state.auction))return alert(`出品ポケモン上限（${state.auction.maxLots}体）に達しています`);
   const filter={
     mega:$('#auc-flt-mega').value,
     type:$('#auc-flt-type').value,
     maxBst:Math.max(0,Number($('#auc-flt-bst').value)||0)
   };
-  auc.filter=filter;
+  if(state.auction.currentAuction&&!confirm('現在出品中のポケモンを破棄して、新しい条件で抽選しますか？'))return;
+  const auc=state.auction;
   const label=`条件ランダム（${filter.mega==='exclude'?'メガ除外':filter.mega==='only'?'メガのみ':'全種'}${filter.type!=='*'?'・'+filter.type:''}${filter.maxBst>0?'・種族値'+filter.maxBst+'以下':''}）`;
   const lot=makeNextLot(auc,filter,label);
   if(!lot)return alert('条件に一致する未出品のポケモンが残っていません');
-  auc.started=true;
-  auc.phase='bidding';
-  auc.currentAuction=lot;
-  draftBidInput={lotId:lot.id,value:'',dirty:false};
+  auc.filter=filter;
+  openLot(auc,lot);
   await syncAuctionAfterChange();
 }
 
 async function aucManualLot(){
-  const auc=state.auction;if(!auc)return;
-  const maxLots=Number(auc.maxLots)||0;
-  if(maxLots>0&&(Number(auc.offeredCount)||0)>=maxLots)return alert(`出品ポケモン上限（${maxLots}体）に達しています`);
-  if(auc.currentAuction&&!confirm('現在出品中のポケモンを破棄して、選択したポケモンを出品しますか？'))return;
-  const name=$('#auc-manual-poke').value;
-  const p=state.pokemon.find(x=>x.name===name);
+  if(!state.auction)return;
+  if(lotLimitReached(state.auction))return alert(`出品ポケモン上限（${state.auction.maxLots}体）に達しています`);
+  const p=state.pokemon.find(x=>x.name===$('#auc-manual-poke').value);
   if(!p)return alert('ポケモンを選択してください');
-  const usedLots=new Set(auc.usedLotNames||[]);
-  if(usedLots.has(p.name))return alert('このポケモンは一度出品済みのため再出品できません');
-  usedLots.add(p.name);
-  auc.usedLotNames=[...usedLots];
-  auc.offeredCount=(Number(auc.offeredCount)||0)+1;
-  const dur=Number(auc.timerDuration)||0;
-  auc.started=true;
-  auc.phase='bidding';
-  auc.currentAuction={id:uid(),isBag:false,fromBag:false,pokemon:p.name,dex:p.dex,highest:null,bids:[],sourceLabel:'主催者手動出品',openedAt:new Date().toISOString(),endsAt:dur>0?Date.now()+dur*1000:null};
-  draftBidInput={lotId:auc.currentAuction.id,value:'',dirty:false};
+  if(state.auction.usedLotNames.includes(p.name))return alert('このポケモンは一度出品済みのため再出品できません');
+  if(state.auction.currentAuction&&!confirm('現在出品中のポケモンを破棄して、選択したポケモンを出品しますか？'))return;
+  const auc=state.auction;
+  openLot(auc,offerPokemon(auc,p,'主催者手動出品'));
   await syncAuctionAfterChange();
-}
-
-function normalizeAuctionBids(auc){
-  if(!auc||!auc.currentAuction)return auc;
-  const a=auc.currentAuction;
-  let list=[];
-  if(Array.isArray(a.bids)){
-    list=a.bids.filter(Boolean).map((b,idx)=>({...b,_order:String(idx).padStart(8,'0')}));
-  }else if(a.bids&&typeof a.bids==='object'){
-    list=Object.entries(a.bids)
-      .filter(([,v])=>v&&typeof v==='object')
-      .sort(([k1],[k2])=>k1.localeCompare(k2))
-      .map(([k,v])=>({...v,_order:k}));
-  }
-  a.bids=list.map(({_order,...rest})=>rest);
-  let top=null;
-  for(const b of a.bids){
-    const amt=Number(b.amount)||0;
-    if(!top||amt>top.amount){
-      top={player:b.player,amount:amt};
-    }
-  }
-  a.highest=top;
-  return auc;
-}
-
-async function postOnlineSingleBid(lotId,bidObj,nextEndsAt){
-  const base=normalizeFbUrl(state.settings.firebaseUrl);
-  if(!base||!onlineRoom.code)return false;
-  onlineRoom.syncing=true;
-  try{
-    const res=await fetch(`${base}/rooms/${onlineRoom.code}/currentAuction/bids.json`,{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...bidObj,lotId})
-    });
-    if(!res.ok)throw Error(`HTTP ${res.status}`);
-    if(nextEndsAt){
-      await fetch(`${base}/rooms/${onlineRoom.code}/currentAuction/endsAt.json`,{
-        method:'PUT',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(nextEndsAt)
-      });
-    }
-    onlineRoom.error='';
-    return true;
-  }catch(e){
-    onlineRoom.error='入札送信失敗: '+e.message;
-    return false;
-  }finally{
-    onlineRoom.syncing=false;
-  }
 }
 
 async function auctionBid(mode='custom'){
-  const auc=state.auction;if(!auc||!auc.currentAuction)return alert('出品中のポケモンがありません');
-  if(isLotExpired(auc.currentAuction))return alert('制限時間が終了したため入札できません');
-  if(onlineRoom.role==='guest'&&!onlineRoom.playerName)return alert('先に上の欄にユーザー名を入力して「ルームに参加する」を押してください');
-  if(onlineRoom.role!=='local'&&onlineRoom.code){
-    await fetchOnlineAuction();
-  }
-  const latestAuc=normalizeAuctionBids(state.auction);
-  if(isSellPhaseActive(latestAuc))return alert('現在は売却フェーズ中のため入札できません');
-  const a=latestAuc.currentAuction;
-  if(!a||isLotExpired(a))return alert('制限時間が終了したため入札できません');
-
-  const i=Number($('#auction-player').value);
-  if(!latestAuc.players[i])return alert('プレイヤー情報が見つかりません');
-  const picksLen=(latestAuc.players[i].picks||[]).length;
-  const addLen=a.isBag?(a.bagContents||[]).length:1;
-  const maxPicks=Number(latestAuc.maxPicks)||0;
-  if(maxPicks>0&&(picksLen+addLen)>maxPicks)return alert('最大獲得枠数を超えるため入札できません');
-
-  let amount;
-  if(mode==='plus1k'){
-    amount=a.highest?a.highest.amount+1000:1000;
-  }else{
-    amount=Number($('#auction-bid').value);
-  }
-
-  if(!Number.isInteger(amount)||amount<1000||amount%1000)return alert('入札額は1,000オルカ以上、1,000単位です');
-  if(latestAuc.budgetEnabled&&amount>latestAuc.balances[i])return alert('残り予算を超えています');
-  if(a.highest&&amount<=a.highest.amount)return alert(`現在の最高入札額（${a.highest.amount.toLocaleString()}オルカ）より高い金額で入札してください`);
-
-  const newBid={player:i,amount,date:new Date().toISOString()};
-  draftBidInput={lotId:a.id,value:'',dirty:false};
-
-  let nextEndsAt=null;
-  const dur=Number(latestAuc.timerDuration)||0;
-  if(dur>0&&a.endsAt){
-    const minExtend=Date.now()+10000;
-    if(a.endsAt<minExtend){
-      nextEndsAt=minExtend;
-      a.endsAt=minExtend;
-    }
-  }
-
-  if(onlineRoom.role!=='local'&&onlineRoom.code){
-    const ok=await postOnlineSingleBid(a.id,newBid,nextEndsAt);
-    if(!ok){
-      alert(onlineRoom.error||'入札の送信に失敗しました');
-      return;
-    }
-    await fetchOnlineAuction();
-  }else{
-    a.bids=a.bids||[];
-    a.bids.push(newBid);
-    normalizeAuctionBids(latestAuc);
+  const auc=state.auction,lot=auc?.currentAuction;
+  if(!lot)return alert('出品中のポケモンがありません');
+  const view=lotView(auc);
+  if(view.closed)return alert('入札は締め切られました');
+  const online=isOnlineRoom();
+  const me=online?onlineRoom.uid:$('#auction-player').value;
+  const amount=mode==='plus1k'?(view.highest?.amount||0)+1000:Number($('#auction-bid').value);
+  const problem=bidProblem(auc,lot,me,amount,view.highest);
+  if(problem)return alert(problem);
+  draftBidInput={lotId:lot.id,value:'',dirty:false};
+  if(!online){
+    localPlayerUid=me;
+    lot.bids=[...(lot.bids||[]),{uid:me,amount,ts:Date.now()}];
     await saveRender();
+    return;
+  }
+  if(!onlineRoom.connected)return alert('接続が切れています。つながってからもう一度お試しください');
+  // 送るのは入札1件だけ。自分の画面には返事を待たずに反映される
+  const ref=fb.push(roomRef('bids/'+lot.id));
+  try{
+    await fb.set(ref,{uid:fb.uid,amount,ts:fb.serverTimestamp()});
+  }catch(e){
+    alert('入札できませんでした：'+roomErrorText(e));
+    return;
+  }
+  const now=state.auction;
+  if(now?.currentAuction?.id===lot.id&&!lotView(now).bids.some(b=>b.key===ref.key))alert('ほかの人の入札が先に届いたため、この入札は無効になりました');
+}
+
+// 落札の確定。オンラインでは先に締め切りを書き込み、その後に届いた入札を受け付けないようにしてから判定する
+async function auctionClose(){
+  const lotId=state.auction?.currentAuction?.id;
+  if(!lotId)return alert('出品中のポケモンがありません');
+  if(aucBusy)return;
+  const before=lotView(state.auction);
+  if(before.endsAt&&!before.closed&&!confirm('まだ制限時間が残っています。ここで締め切って確定しますか？'))return;
+  aucBusy=true;
+  try{
+    if(isOnlineRoom()){
+      if(state.auction?.currentAuction?.id!==lotId)return;
+      await fb.set(roomRef('state/currentAuction/closedAt'),fb.serverTimestamp());
+      const snap=await fb.get(roomRef('bids/'+lotId));
+      roomBids={lotId,items:snap.val()||{}};
+    }
+    const auc=state.auction,lot=auc?.currentAuction;
+    if(lot?.id!==lotId)return;
+    settleLot(auc,lot,lotView(auc).highest);
+    await syncAuctionAfterChange();
+  }catch(e){
+    alert('落札を確定できませんでした：'+roomErrorText(e));
+  }finally{
+    aucBusy=false;
   }
 }
 
-async function auctionClose(){
-  const auc=state.auction;if(!auc?.currentAuction)return alert('出品中のポケモンがありません');
-  if(onlineRoom.role!=='local'&&onlineRoom.code)await fetchOnlineAuction();
-  const latestAuc=state.auction;
-  const a=latestAuc.currentAuction;
-  const nowIso=new Date().toISOString();
-  latestAuc.auctionHistory=latestAuc.auctionHistory||[];
-  latestAuc.winFeed=latestAuc.winFeed||[];
-  latestAuc.bagPool=latestAuc.bagPool||[];
-  latestAuc.usedLotNames=latestAuc.usedLotNames||[];
-  latestAuc.completedCount=(Number(latestAuc.completedCount)||0)+1;
-
-  if(!a.isBag&&a.pokemon){
-    if(!latestAuc.usedLotNames.includes(a.pokemon))latestAuc.usedLotNames.push(a.pokemon);
-  }
-
-  if(a.highest){
-    const w=a.highest;
-    const wName=latestAuc.players[w.player]?.name||'不明';
-    latestAuc.players[w.player].picks=latestAuc.players[w.player].picks||[];
-    if(a.isBag){
-      const contents=a.bagContents||[];
-      const perPrice=Math.floor(w.amount/Math.max(1,contents.length));
-      for(const item of contents){
-        latestAuc.players[w.player].picks.push({name:item.name,dex:item.dex,price:perPrice,fromBag:true});
-      }
-      const bagLabel=`🎁 福袋（${contents.map(x=>x.name).join('、')}）`;
-      latestAuc.bagPool=[];
-      latestAuc.auctionHistory.push({pokemon:bagLabel,dex:'BAG',winner:w.player,winnerName:wName,amount:w.amount,date:nowIso});
-      latestAuc.winFeed.push({winnerName:wName,pokemon:bagLabel,amount:w.amount,skipped:false,date:nowIso});
-      latestAuc.joinLogs=latestAuc.joinLogs||[];
-      latestAuc.joinLogs.push({date:nowIso,message:`🎁 ${wName} が福袋（${contents.length}体）を ${w.amount.toLocaleString()}オルカで勝ち取りました！（福袋中身リセット）`});
-    }else{
-      latestAuc.players[w.player].picks.push({name:a.pokemon,dex:a.dex,price:w.amount,fromBag:false});
-      latestAuc.auctionHistory.push({pokemon:a.pokemon,dex:a.dex,winner:w.player,winnerName:wName,amount:w.amount,date:nowIso});
-      latestAuc.winFeed.push({winnerName:wName,pokemon:a.pokemon,amount:w.amount,skipped:false,date:nowIso});
+function settleLot(auc,lot,top){
+  const date=new Date().toISOString();
+  const contents=lot.bagContents||[];
+  const label=lot.isBag?`🎁 福袋（${contents.map(x=>x.name).join('、')}）`:lot.pokemon;
+  auc.completedCount=(Number(auc.completedCount)||0)+1;
+  const i=top?auc.players.findIndex(p=>p.uid===top.uid):-1;
+  const winnerName=i>=0?auc.players[i].name:null,amount=i>=0?top.amount:0;
+  if(i>=0){
+    const won=lot.isBag
+      ?contents.map(x=>({id:uid(),name:x.name,dex:x.dex,price:Math.floor(amount/Math.max(1,contents.length)),fromBag:true}))
+      :[{id:uid(),name:lot.pokemon,dex:lot.dex,price:amount,fromBag:false}];
+    auc.players[i].picks=[...auc.players[i].picks,...won];
+    if(auc.budgetEnabled)auc.balances[i]-=amount;
+    if(lot.isBag){
+      auc.bagPool=[];
+      addJoinLog(auc,`🎁 ${winnerName} が福袋（${contents.length}体）を ${amount.toLocaleString()}オルカで勝ち取りました！（福袋中身リセット）`);
     }
-    if(latestAuc.budgetEnabled)latestAuc.balances[w.player]-=w.amount;
-  }else{
-    if(!a.isBag){
-      latestAuc.bagPool.push({name:a.pokemon,dex:a.dex,reason:'入札なしスキップ'});
-    }
-    latestAuc.auctionHistory.push({pokemon:a.pokemon,dex:a.dex,winner:null,winnerName:null,amount:0,date:nowIso});
-    latestAuc.winFeed.push({winnerName:null,pokemon:a.pokemon,amount:0,skipped:true,date:nowIso});
+  }else if(!lot.isBag){
+    auc.bagPool=[...(auc.bagPool||[]),{name:lot.pokemon,dex:lot.dex,reason:'入札なしスキップ'}];
   }
-
+  const result={pokemon:label,dex:lot.dex,winnerName,amount,skipped:i<0,date};
+  auc.auctionHistory=[...(auc.auctionHistory||[]),result];
+  auc.winFeed=[...(auc.winFeed||[]),result].slice(-30);
+  auc.lastResult=result;
+  auc.currentAuction=null;
+  const every=Number(auc.sellInterval)||0;
+  auc.sellDue=every>0&&auc.completedCount%every===0;
   draftBidInput={lotId:null,value:'',dirty:false};
-
-  const sellInt=Number(latestAuc.sellInterval)||0;
-  if(sellInt>0&&latestAuc.completedCount%sellInt===0){
-    latestAuc.currentAuction=null;
-    const sec=Math.max(5,Number(latestAuc.sellDuration)||120);
-    latestAuc.phase='selling';
-    latestAuc.sellTimeEndsAt=Date.now()+sec*1000;
-    latestAuc.joinLogs=latestAuc.joinLogs||[];
-    latestAuc.joinLogs.push({date:nowIso,message:`💸 ${latestAuc.completedCount}回終了！売却フェーズ（${sec}秒）へ切り替わりました！`});
-    if(latestAuc.joinLogs.length>15)latestAuc.joinLogs=latestAuc.joinLogs.slice(-15);
-    await syncAuctionAfterChange();
-    return;
-  }
-
-  if(latestAuc.autoNext!==false){
-    latestAuc.currentAuction=makeNextLot(latestAuc,latestAuc.filter||{mega:'all',type:'*',maxBst:0},'ランダム選出');
-  }else{
-    latestAuc.currentAuction=null;
-  }
-  await syncAuctionAfterChange();
 }
 
 async function aucExportTeams(){

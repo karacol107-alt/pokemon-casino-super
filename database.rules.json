@@ -1,0 +1,79 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "live": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || (data.child('hostUid').val() === auth.uid && !newData.exists()))",
+        "hostUid": {
+          ".validate": "newData.isString()"
+        },
+        "createdAt": {
+          ".validate": "newData.val() === now"
+        },
+        "state": {
+          ".write": "auth != null && root.child('live').child($code).child('hostUid').val() === auth.uid"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && newData.exists() && root.child('live').child($code).child('hostUid').exists()",
+            ".validate": "newData.hasChildren(['name', 'joinedAt'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+            },
+            "joinedAt": {
+              ".validate": "newData.val() === now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "bids": {
+          "$lot": {
+            "$bid": {
+              ".write": "auth != null && !data.exists() && newData.child('uid').val() === auth.uid && root.child('live').child($code).child('members').child(auth.uid).exists() && root.child('live').child($code).child('state/currentAuction/id').val() === $lot && !root.child('live').child($code).child('state/currentAuction/closedAt').exists()",
+              ".validate": "newData.hasChildren(['uid', 'amount', 'ts'])",
+              "uid": {
+                ".validate": "newData.isString()"
+              },
+              "amount": {
+                ".validate": "newData.isNumber() && newData.val() >= 1000 && newData.val() % 1000 === 0"
+              },
+              "ts": {
+                ".validate": "newData.val() === now"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        },
+        "sells": {
+          "$phase": {
+            "$sell": {
+              ".write": "auth != null && !data.exists() && newData.child('uid').val() === auth.uid && root.child('live').child($code).child('members').child(auth.uid).exists() && root.child('live').child($code).child('state/phase').val() === 'selling' && root.child('live').child($code).child('state/sellPhaseId').val() === $phase",
+              ".validate": "newData.hasChildren(['uid', 'pickId', 'ts'])",
+              "uid": {
+                ".validate": "newData.isString()"
+              },
+              "pickId": {
+                ".validate": "newData.isString() && newData.val().length <= 40"
+              },
+              "ts": {
+                ".validate": "newData.val() === now"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

@@ -76,6 +76,7 @@ let onlineRoom=newRoom(),inviteCode='',localPlayerUid='',uiTimer=null,tickPhase=
 let fb=null,fbLoading=null,serverOffset=0;
 let roomSubs=[],bidSub=null,sellSub=null;
 let roomBids={lotId:null,items:{}},roomMembers={},syncedKeys={},pendingSells=new Set(),aucBusy=false;
+const bagChoices=new Map(); // 福袋から選びかけの中身（決めるまで、この端末だけで持つ）
 
 const onlineReady=()=>Boolean(FIREBASE_CONFIG.apiKey&&FIREBASE_CONFIG.databaseURL);
 const isOnlineRoom=()=>onlineRoom.role!=='local'&&Boolean(onlineRoom.code);
@@ -117,7 +118,7 @@ function normalizeRoomState(raw){
   const list=v=>Array.isArray(v)?v.filter(x=>x!=null):v&&typeof v==='object'?Object.values(v):[];
   const auc={...raw};
   for(const k of ['usedLotNames','bagPool','auctionHistory','winFeed','joinLogs','balances'])auc[k]=list(auc[k]);
-  auc.players=list(auc.players).map(p=>({...p,picks:list(p.picks)}));
+  auc.players=list(auc.players).map(p=>({...p,picks:list(p.picks).map(x=>x.isBag?{...x,contents:list(x.contents)}:x)}));
   auc.currentAuction=auc.currentAuction?{...auc.currentAuction,...(auc.currentAuction.isBag?{bagContents:list(auc.currentAuction.bagContents)}:{})}:null;
   auc.blocked=auc.blocked||{};
   auc.aliases=auc.aliases||{};
@@ -212,7 +213,8 @@ async function applySellRequests(items){
   let changed=false;
   for(const r of Object.values(items||{}).sort((a,b)=>a.ts-b.ts)){
     if(auc.sellTimeEndsAt&&r.ts>=auc.sellTimeEndsAt)continue;
-    if(applySell(auc,seatUid(auc,r.uid,r.ts),r.pickId))changed=true;
+    const owner=seatUid(auc,r.uid,r.ts);
+    if(auc.opening?applyBagOpen(auc,owner,...parseBagChoice(r.pickId)):applySell(auc,owner,r.pickId))changed=true;
   }
   if(changed)await syncAuctionAfterChange();
 }
@@ -437,13 +439,17 @@ function isSellPhaseActive(auc){
 function bidProblem(auc,lot,playerUid,amount,top){
   const i=auc.players.findIndex(p=>p.uid===playerUid);
   if(i<0)return 'プレイヤー情報が見つかりません';
-  const add=lot.isBag?(lot.bagContents||[]).length:1,maxPicks=Number(auc.maxPicks)||0;
-  if(maxPicks>0&&auc.players[i].picks.length+add>maxPicks)return '最大獲得枠数を超えるため入札できません';
+  const maxPicks=Number(auc.maxPicks)||0;
+  if(maxPicks>0&&pickSlots(auc.players[i])>=maxPicks)return '最大獲得枠数を超えるため入札できません';
   if(!Number.isInteger(amount)||amount<1000||amount%1000)return '入札額は1,000オルカ以上、1,000単位です';
   if(auc.budgetEnabled&&amount>auc.balances[i])return '残り予算を超えています';
   if(top&&amount<=top.amount)return `現在の最高入札額（${top.amount.toLocaleString()}オルカ）より高い金額で入札してください`;
   return '';
 }
+// 福袋は、開けて2匹選んだあとも1匹分の枠として数える
+function pickSlots(p){return new Set(p.picks.map(x=>x.bagId||x.id)).size}
+const hasBag=auc=>auc.players.some(p=>p.picks.some(x=>x.isBag));
+const isOpening=auc=>Boolean(auc?.phase==='selling'&&auc.opening);
 // 入札をサーバー時刻の順に判定する。全端末が同じ計算をするので、最高額と締め切りは必ず一致する。
 // 残り10秒を切ってからの有効な入札は、締め切りを入札の10秒後まで延ばす。
 function lotView(auc){
@@ -555,7 +561,7 @@ function roomPage(auc){
   ${roomNotices()}
   ${isOnline&&!isHost&&auc&&!seated?'<div class="notice"><b>主催者の端末からの入室確認を待っています。</b>しばらく変わらない場合は、下の「名前を変える」で別の名前を試すか、主催者に連絡してください。</div>':''}
   ${!auc?'<div class="empty">ルームの状態を読み込んでいます…</div>'
-    :`${!auc.started?auctionLobby(auc):auc.phase==='selling'?sellPanel(auc):`<div class="room-stage" id="auc-stage">${auctionStage(auc)}</div>`}
+    :`${!auc.started?auctionLobby(auc):isOpening(auc)?openingPanel(auc):auc.phase==='selling'?sellPanel(auc):`<div class="room-stage" id="auc-stage">${auctionStage(auc)}</div>`}
   ${isHost?hostControls(auc):''}
   ${auc.started||isHost?auctionPlayers(auc):''}
   ${auc.started?auctionRecords(auc):''}`}
@@ -587,12 +593,12 @@ function auctionStage(auc){
   const remain=view?.endsAt?formatRemainSec(view.endsAt):null;
   const myUid=isOnline?onlineRoom.uid:(auc.players.some(p=>p.uid===localPlayerUid)?localPlayerUid:auc.players[0]?.uid);
   const myIndex=auc.players.findIndex(p=>p.uid===myUid),me=auc.players[myIndex];
-  const maxPicks=Number(auc.maxPicks)||0,addCount=isBagLot?(a.bagContents||[]).length:1;
-  const status=(p,i)=>maxPicks>0&&p.picks.length+addCount>maxPicks?'枠がいっぱい':auc.budgetEnabled&&auc.balances[i]<1000?'予算不足':'';
+  const maxPicks=Number(auc.maxPicks)||0;
+  const status=(p,i)=>maxPicks>0&&pickSlots(p)>=maxPicks?'枠がいっぱい':auc.budgetEnabled&&auc.balances[i]<1000?'予算不足':'';
   const blocked=me?status(me,myIndex):'';
   const leading=Boolean(isOnline&&top&&top.uid===myUid);
 
-  const meStrip=isOnline&&me?`<div class="room-me"><span>あなたの残高 <b>${auc.budgetEnabled?auc.balances[myIndex].toLocaleString()+' オルカ':'無制限'}</b></span><span>獲得 <b>${me.picks.length}${maxPicks?' / '+maxPicks:''}体</b></span></div>`:'';
+  const meStrip=isOnline&&me?`<div class="room-me"><span>あなたの残高 <b>${auc.budgetEnabled?auc.balances[myIndex].toLocaleString()+' オルカ':'無制限'}</b></span><span>獲得 <b>${pickSlots(me)}${maxPicks?' / '+maxPicks:''}体</b></span></div>`:'';
   const canBid=a&&!closed&&me;
   const bidArea=!canBid?'':`<div id="auc-bid-controls">
       ${isOnline?'':field('入札する人',`<select id="auction-player">${auc.players.map((p,i)=>{
@@ -614,7 +620,7 @@ function auctionStage(auc){
         </div>
         ${closed?'<span class="lot-timer" style="background:var(--danger)">⛔ 入札終了</span>':remain!==null?`<span id="auc-countdown-badge" class="lot-timer" style="background:${remain<=5?'var(--danger)':'var(--blue)'}">⏱ 残り ${remain} 秒</span>`:''}
       </div>
-      <div class="lot-info">${isBagLot?`中身：${(a.bagContents||[]).map(x=>esc(x.name)).join('、')||'なし'}`:curPoke?`種族値 ${curPoke.stats.join('-')}（合計 ${sumStats(curPoke)}）<br>特性：${(curPoke.abilities||[]).map(esc).join('、')}`:''}</div>
+      <div class="lot-info">${isBagLot?`中身：${(a.bagContents||[]).map(x=>esc(x.name)).join('、')||'なし'}<br>1匹分の枠で持てます。競りのあとで、中から1匹か2匹を選びます。`:curPoke?`種族値 ${curPoke.stats.join('-')}（合計 ${sumStats(curPoke)}）<br>特性：${(curPoke.abilities||[]).map(esc).join('、')}`:''}</div>
       <div class="lot-top ${leading?'mine':''}">
         <small>${closed?'最終入札':'最高入札'}${leading?'・あなたがトップです':''}</small>
         <b id="auc-top">${top?`${top.amount.toLocaleString()} オルカ ／ ${esc(playerName(auc,top.uid))}`:closed?'入札なし':'まだ入札なし'}</b>
@@ -637,20 +643,46 @@ function auctionStage(auc){
 
 // 出品が無い間は直前の結果を出したまま止まり、主催者のボタンで進む
 function lotResult(auc,isHost){
-  const r=auc.lastResult,limit=lotLimitReached(auc);
+  const r=auc.lastResult,limit=lotLimitReached(auc),max=Number(auc.maxPicks)||0;
+  const full=max>0&&auc.players.every(p=>pickSlots(p)>=max),bags=hasBag(auc);
   return `${r?`<div id="auc-result">
       <div class="lot-info">${r.skipped?'見送り':'🎉 落札決定'}</div>
       <div class="lot-name">${esc(r.pokemon)}</div>
       <div class="lot-top"><small>${r.skipped?'結果':'落札者'}</small><b>${r.skipped?'入札なし':`${esc(r.winnerName)} ／ ${Number(r.amount).toLocaleString()} オルカ`}</b></div>
     </div>`:''}
-    ${limit?`<div class="notice"><b>出品は終わりです。</b>設定した上限（${auc.maxLots}体）に達しました。</div>`:''}
+    ${limit?`<div class="notice"><b>出品は終わりです。</b>設定した上限（${auc.maxLots}体）に達しました。</div>`:full?'<div class="notice"><b>全員の獲得枠が埋まりました。</b></div>':''}
     ${isHost?`<div class="host-step">
       <small>主催者の操作${auc.sellDue?`：${auc.completedCount}回終わりました。売却フェーズの区切りです`:''}</small>
       <div class="big-actions">
         ${auc.sellDue?btn(`💸 売却フェーズへ（${auc.sellDuration}秒）`,'auc-start-selltime','purple'):''}
-        ${limit?'':btn(auc.sellDue?'売却せずに次のポケモンへ':'▶ 次のポケモンへ','auc-next-lot',auc.sellDue?'secondary':'orange')}
+        ${bags?btn('🎁 競りを終えて福袋を開ける','auc-start-opening',limit||full?'orange':'secondary'):''}
+        ${limit?'':btn(auc.sellDue?'売却せずに次のポケモンへ':'▶ 次のポケモンへ','auc-next-lot',auc.sellDue||(full&&bags)?'secondary':'orange')}
       </div>
     </div>`:limit?'':'<div class="empty">主催者が次へ進めるまでお待ちください。</div>'}`;
+}
+
+function openingPanel(auc){
+  const isHost=!isGuestRoom(),online=isOnlineRoom();
+  const waiting=auc.players.filter(p=>p.picks.some(x=>x.isBag));
+  const mine=online?waiting.filter(p=>p.uid===onlineRoom.uid):waiting;
+  const opened=online&&auc.players.find(p=>p.uid===onlineRoom.uid)?.picks.filter(x=>x.bagId)||[];
+  return `<section class="card" id="auc-opening" style="border:3px solid var(--orange)">
+    <div class="lot-name">🎁 福袋を開ける時間</div>
+    <div class="lot-info">福袋を買った人は、中から1匹か2匹を選んでください。選ばなかったポケモンはもらえません。</div>
+    ${mine.map(p=>p.picks.filter(x=>x.isBag).map(bag=>{
+      const sel=bagChoices.get(bag.id)||[],sending=pendingSells.has(bag.id);
+      return `<h3 style="margin-top:16px">${online?'あなたの福袋':`${esc(p.name)} の福袋`}</h3>
+      <div class="list">${bag.contents.map((x,i)=>{
+        const on=sel.includes(i),base=state.pokemon.find(q=>q.name===x.name);
+        return `<div class="list-row"><div><b>${esc(x.name)}</b>${base?`<small>${base.types.map(esc).join('・')} · 種族値合計 ${sumStats(base)}</small>`:''}</div>
+        <button class="${on?'green':'secondary'}" style="min-height:44px" aria-pressed="${on}" data-act="auc-bag-toggle" data-bag="${esc(bag.id)}" data-index="${i}" ${sending||(!on&&sel.length>=2)?'disabled':''}>${on?'✓ 選択中':'選ぶ'}</button></div>`;
+      }).join('')}</div>
+      <div class="big-actions"><button class="orange" data-act="auc-bag-confirm" data-player="${esc(p.uid)}" data-bag="${esc(bag.id)}" ${sending||!sel.length?'disabled':''}>${sending?'送信中…':sel.length?`この${sel.length}匹に決める`:'1匹か2匹を選んでください'}</button></div>`;
+    }).join('')).join('')}
+    ${opened.length&&!mine.length?`<div class="notice success"><b>選び終わりました：</b>${opened.map(x=>esc(x.name)).join('、')}</div>`:''}
+    <div class="notice${waiting.length?'':' success'}">${waiting.length?`<b>選んでいる人：</b>${waiting.map(p=>esc(p.name)).join('、')}`:'<b>全員が選び終わりました。</b>'}</div>
+    ${isHost?`<div class="host-step"><small>主催者の操作</small><div class="big-actions">${btn('福袋を開ける時間を終える','auc-end-opening',waiting.length?'secondary':'orange')}</div></div>`:''}
+  </section>`;
 }
 
 function sellPanel(auc){
@@ -663,7 +695,7 @@ function sellPanel(auc){
     </div>
     ${sellers.map(p=>`<h3 style="margin-top:16px">${isOnlineRoom()?'あなたのポケモン':esc(p.name)}<small class="muted">${auc.budgetEnabled?`　残高 ${auc.balances[auc.players.indexOf(p)].toLocaleString()} オルカ`:''}</small></h3>
       <div class="list">${p.picks.map(pk=>`<div class="list-row">
-        <div><b>${esc(pk.name)}</b><small>落札 ${Number(pk.price||0).toLocaleString()} オルカ${pk.fromBag?' · 🎁 福袋から獲得':''}</small></div>
+        <div><b>${esc(pk.name)}</b><small>落札 ${Number(pk.price||0).toLocaleString()} オルカ${pk.fromBag?' · 🎁 福袋から獲得':''}${pk.isBag?`<br>中身：${pk.contents.map(x=>esc(x.name)).join('、')}`:''}</small></div>
         ${open?`<button class="purple" style="min-height:44px" data-act="auc-sell-pick" data-player="${esc(p.uid)}" data-pick="${esc(pk.id)}" ${pendingSells.has(pk.id)?'disabled':''}>${pendingSells.has(pk.id)?'売却処理中…':`+${halfRefund(pk.price).toLocaleString()} で売却`}</button>`:''}
       </div>`).join('')||'<div class="empty">売却できるポケモンはありません</div>'}</div>`).join('')}
     ${isHost?`<div class="host-step"><small>主催者の操作${open?'':'：売却の受付は終了しました'}</small><div class="big-actions">${btn('⚔ 入札へ戻る','auc-end-selltime',open?'secondary':'orange')}</div></div>`
@@ -719,7 +751,7 @@ function auctionPlayers(auc){
   return `<h2 class="section-title">参加者（${auc.players.length}人）</h2>
   <div class="players">${list.map(({p,balance,isMe})=>`<div class="player ${isMe?'me':''}">
     <div><b>${esc(p.name)}</b>${isMe?' <span class="badge" style="background:var(--blue);color:#fff">あなた</span>':''}${p.reserved?' <span class="badge">入室待ち</span>':''}</div>
-    <div class="lot-info"><b>${auc.budgetEnabled?balance.toLocaleString()+' オルカ':'予算 無制限'}</b> ・ ${p.picks.length}${maxPicks?' / '+maxPicks:''}体</div>
+    <div class="lot-info"><b>${auc.budgetEnabled?balance.toLocaleString()+' オルカ':'予算 無制限'}</b> ・ ${pickSlots(p)}${maxPicks?' / '+maxPicks:''}体</div>
     ${p.picks.length?`<div class="small">${p.picks.map(pk=>`${esc(pk.name)}（${Number(pk.price||0).toLocaleString()}）`).join('、')}</div>`:''}
     ${isHost&&!isMe?`<div class="actions">
       ${isOnline&&!p.reserved?`<button class="secondary small" data-act="auc-release-seat" data-player="${esc(p.uid)}">席を空ける</button>`:''}
@@ -733,7 +765,7 @@ function auctionRecords(auc){
   const text=x=>x.sold?`💸 ${esc(x.winnerName||'')} が ${Number(x.amount).toLocaleString()} オルカで半額売却${x.noBagReadd?'（福袋には入りません）':'（福袋へ）'}`
     :!x.winnerName?'⏭ 入札なし（福袋へ）':`🏆 ${esc(x.winnerName)} が ${Number(x.amount).toLocaleString()} オルカで落札`;
   return `<details class="fold" id="fold-bag"><summary>🎁 福袋の中身（${bag.length}体）</summary>
-    <p class="small muted">${every?`${every}回ごとに登場し、`:'主催者が出品したときに登場し、'}落札されると空になります。</p>
+    <p class="small muted">${every?`${every}回ごとに登場し、`:'主催者が出品したときに登場し、'}落札されると空になります。福袋は1匹分の枠で持ち、最後に買った人が1匹か2匹を選びます。</p>
     ${bag.length?`<div class="list">${bag.map(x=>`<div class="list-row"><b>${esc(x.name)}</b><small>${esc(x.reason||'')}</small></div>`).join('')}</div>`:'<div class="empty">まだ空です</div>'}
   </details>
   <details class="fold" id="fold-history"><summary>📜 これまでの記録（出品 ${Number(auc.offeredCount)||0}${auc.maxLots?' / '+auc.maxLots:''}体）</summary>
@@ -745,7 +777,7 @@ function auctionRecords(auc){
 function ePage(){const formats=['チーム総当たり','個人総当たり','ノックアウト','トーナメント','勝ち点制','勝率ランキング','シングル・ダブル混合','3体固定選出','勝利数ポイントレース','敗者交代制','1体中心チーム戦'];const defaultPlayers=prefillTournamentPlayers||(state.auction?state.auction.players.map(p=>p.name).join('\n'):'');return `${head('E：大会管理','11種類の形式に対応。対戦表の生成、勝敗入力、途中参加・離脱、順位管理。','MODE E')}<section class="card"><h3>大会を作成</h3>${field('大会形式',`<select id="t-format">${formats.map((x,i)=>`<option value="${i}">${x}</option>`).join('')}</select>`)}${field('参加者（1行に1人、2〜40人）',`<textarea id="t-players" placeholder="プレイヤーA&#10;プレイヤーB&#10;プレイヤーC&#10;プレイヤーD">${esc(defaultPlayers)}</textarea>`)}<div class="row">${field('シード',`<select id="t-seed"><option value="random">ランダム</option><option value="manual">入力順（手動）</option></select>`)}${field('対戦',`<select id="t-game"><option value="single">シングル</option><option value="double">ダブル</option><option value="mixed">混合</option></select>`)}</div>${btn('大会・対戦表を作成','t-create','purple')}</section>${state.tournamentImageHistory?.length?`<h2 class="section-title">大会結果画像の履歴（直近3件）</h2><div class="list">${state.tournamentImageHistory.map(x=>`<div class="list-row"><div><b>${esc(x.name)}</b><small>${dateLabel(x.date)}</small></div><button class="secondary" data-act="t-image-show" data-id="${x.id}">表示</button></div>`).join('')}</div>`:''}${state.tournaments.length?`<h2 class="section-title">保存中・過去の大会</h2><div class="list">${state.tournaments.map(t=>`<div class="list-row"><div><b>${esc(t.name)}</b><small>${esc(t.formatName)} · ${dateLabel(t.date)} · ${t.players.length}人</small></div><div class="row-actions"><button class="secondary" data-act="t-open" data-id="${t.id}">開く</button><button class="danger" data-act="t-del" data-id="${t.id}">削除</button></div></div>`).join('')}</div>`:'<div class="empty">大会履歴はありません</div>'}<div id="t-detail"></div>`}
 
 function dataPage(){const kinds=[['pokemon','ポケモン'],['moves','技'],['abilities','特性'],['items','道具・きのみ'],['ideas','企画'],['weightData','重さデータ']];const opts=kinds.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('');const stats=kinds.map(x=>`<div class="stat"><b>${(state[x[0]]||[]).length}</b><small>${x[1]}</small></div>`).join('');return `${head('データ管理','CSVを読み込んで、アプリ内の抽選・検索・大会機能に反映します。','DATA CENTER')}<div class="notice">6種類のマスターデータを初期登録済みです。CSVはこの端末のブラウザ内に保存されます。読み込み前に内容を確認し、必ず元CSVとJSONバックアップを保管してください。</div><div class="stat-grid">${stats}</div><div class="grid"><section class="card"><h3>CSVを読み込む</h3><p>1種類ずつ読み込みます。1行目は列名（ヘッダー）にしてください。</p>${field('データの種類',`<select id="csv-import-kind">${opts}</select>`)}<input type="file" id="csv-import-file" accept=".csv,text/csv"><div class="actions">${btn('CSVを確認して読み込む','csv-import','green')}</div><p class="small muted">同じ名前のデータは既存レコードを更新し、新しい名前は追加します。読み込み前に件数と重複数を確認します。</p></section><section class="card"><h3>CSVテンプレート</h3><p>必要な列名を含む空のテンプレートをダウンロードできます。</p>${field('種類',`<select id="csv-template-kind">${opts}</select>`)}${btn('テンプレートをダウンロード','csv-template','secondary')}</section></div><div class="grid"><section class="card"><h3>データ検索・確認</h3>${field('種類',`<select id="data-kind">${opts}</select>`)}${field('キーワード',`<input id="data-query" placeholder="名前・タイプ・効果など">`)}${btn('検索','data-search')}<div id="data-results"></div></section><section class="card"><h3>CSVを書き出す</h3>${field('種類',`<select id="csv-kind">${opts}</select>`)}${btn('CSVをダウンロード','csv-export','secondary')}</section></div><div class="grid"><section class="card"><h3>JSONバックアップ</h3><p>マスターデータ、設定、チーム、履歴、大会の情報をまとめて保存します。</p>${btn('バックアップを保存','backup','green')}</section><section class="card"><h3>JSON復元</h3><p>バックアップの内容で現在のデータを置き換えます。復元前に現在の状態を保存してください。</p><input type="file" id="restore-file" accept=".json,application/json">${btn('バックアップを復元','restore','danger')}</section></div>`}
-function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
+function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。福袋は1匹分の枠で持ち、競りのあと主催者が「福袋を開ける」に進むと、買った人が中から1匹か2匹を選びます。2匹選んでも枠は1匹分のままです。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
 function downloadTemplate(){const kind=$('#csv-template-kind')?.value||'pokemon';const headers={pokemon:['dex','name','form','types','stats','abilities','height','weight','generation','evolution','classification','normalColor','shinyColor'],moves:['name','type','category','power','accuracy','pp','contact','protect','target','effect'],abilities:['name','effect','pokemon'],items:['name','kind','effect','acquisition'],ideas:['category','name','weight'],weightData:['rank','dex','name','baseStats','weightKg','sourceColumn6']};const csv='\ufeff'+headers[kind].map(csvCell).join(',')+'\r\n';download(csv,`PCC_${kind}_template.csv`,'text/csv;charset=utf-8')}
 function settingsPage(){return `${head('設定','表示・操作・保存の設定。','SETTINGS')}<section class="card"><h3>表示設定</h3>${field('テーマ',`<select id="set-theme"><option value="light" ${state.settings.theme==='light'?'selected':''}>白・ライト</option><option value="dark" ${state.settings.theme==='dark'?'selected':''}>黒・ダーク</option></select>`)}${field('文字サイズ',`<select id="set-font"><option value="13">小さめ</option><option value="15" ${state.settings.fontSize===15?'selected':''}>標準</option><option value="17">大きめ</option><option value="19">特大</option></select>`)}<div class="inline-check"><input type="checkbox" id="set-anim" ${state.settings.animations?'checked':''}><label for="set-anim">抽選演出を有効にする</label></div><div class="inline-check"><input type="checkbox" id="set-skip" ${state.settings.skip?'checked':''}><label for="set-skip">抽選結果をすぐ表示する</label></div>${btn('設定を保存','settings-save')}</section><section class="card"><h3>履歴保持数</h3>${field('企画・ポケモン・道具の履歴',`<select id="set-history"><option value="1" ${(state.settings.historyLimit||5)===1?'selected':''}>1件</option><option value="2" ${(state.settings.historyLimit||5)===2?'selected':''}>2件</option><option value="3" ${(state.settings.historyLimit||5)===3?'selected':''}>3件</option><option value="4" ${(state.settings.historyLimit||5)===4?'selected':''}>4件</option><option value="5" ${(state.settings.historyLimit||5)===5?'selected':''}>5件</option></select>`)}<p>古い履歴から削除します。</p>${btn('履歴保持数を保存','history-limit-save','secondary')}${btn('古い履歴を整理','trim-history','secondary')}</section>`}
 
@@ -777,6 +809,10 @@ case'auc-begin':await beginAuction();break;
 case'auc-next-lot':await nextAuctionLot();break;
 case'auc-start-selltime':await enterSellPhase();break;
 case'auc-end-selltime':await finishSellPhase();break;
+case'auc-start-opening':await startBagOpening();break;
+case'auc-end-opening':await finishBagOpening();break;
+case'auc-bag-toggle':toggleBagChoice(b.dataset.bag,Number(b.dataset.index));break;
+case'auc-bag-confirm':await confirmBagChoice(b.dataset.player,b.dataset.bag);break;
 case'auc-sell-pick':await sellAuctionPick(b.dataset.player,b.dataset.pick);break;
 case'auc-update-rules':await updateAuctionRules();break;
 case'auc-force-bag':await forceBagLot();break;
@@ -947,6 +983,7 @@ function openLot(auc,lot){
   auc.phase='bidding';
   auc.sellTimeEndsAt=null;
   auc.sellPhaseId=null;
+  auc.opening=false;
   auc.sellDue=false;
   auc.lastResult=null;
   auc.currentAuction=lot;
@@ -982,10 +1019,36 @@ async function enterSellPhase(){
   if(auc.currentAuction)return alert('先に、出品中のポケモンの落札を確定してください');
   const sec=Math.max(5,Number(auc.sellDuration)||30);
   auc.phase='selling';
+  auc.opening=false;
   auc.sellDue=false;
   auc.sellPhaseId=uid();
   auc.sellTimeEndsAt=srvNow()+sec*1000;
   addJoinLog(auc,`💸 売却フェーズ（${sec}秒）を開始しました！`);
+  await syncAuctionAfterChange();
+}
+
+// 福袋を開ける時間。主催者が始めて、主催者が終える（時間制限なし）。
+// 選んだ結果は売却希望と同じ経路で主催者に届くので、phase は 'selling' のまま opening で見分ける
+async function startBagOpening(){
+  const auc=state.auction;if(!auc||auc.phase==='selling')return;
+  if(auc.currentAuction)return alert('先に、出品中のポケモンの落札を確定してください');
+  if(!hasBag(auc))return alert('まだ開けていない福袋はありません');
+  if(!confirm('福袋を開ける時間を始めますか？\n福袋を買った人が、中から1匹か2匹を選びます。全員の競りが終わってから始めてください。'))return;
+  auc.phase='selling';
+  auc.opening=true;
+  auc.sellPhaseId=uid();
+  auc.sellTimeEndsAt=null;
+  addJoinLog(auc,'🎁 福袋を開ける時間になりました！');
+  await syncAuctionAfterChange();
+}
+async function finishBagOpening(){
+  if(!isOpening(state.auction))return;
+  if(hasBag(state.auction)&&!confirm('まだ選び終わっていない人がいます。福袋を開ける時間を終えますか？\n（開けていない福袋は残り、あとでもう一度始められます）'))return;
+  const auc=state.auction;if(!isOpening(auc))return;
+  auc.phase='bidding';
+  auc.opening=false;
+  auc.sellPhaseId=null;
+  addJoinLog(auc,'🎁 福袋を開ける時間を終了しました');
   await syncAuctionAfterChange();
 }
 
@@ -1060,6 +1123,45 @@ function offerPokemon(auc,p,label){
   return buildLot(auc,{pokemon:p.name,dex:p.dex,sourceLabel:label});
 }
 
+// 福袋を、選んだ1〜2匹に置きかえる。indexes は中身の番号
+function applyBagOpen(auc,playerUid,bagId,indexes){
+  const p=auc.players.find(x=>x.uid===playerUid),k=p?p.picks.findIndex(x=>x.id===bagId&&x.isBag):-1;
+  if(k<0)return false;
+  const bag=p.picks[k],n=indexes.length;
+  if(n<1||n>2||new Set(indexes).size!==n||indexes.some(i=>!bag.contents[i]))return false;
+  const chosen=indexes.map(i=>({id:uid(),name:bag.contents[i].name,dex:bag.contents[i].dex,price:Math.floor(bag.price/n),fromBag:true,bagId}));
+  p.picks.splice(k,1,...chosen);
+  addJoinLog(auc,`🎁 ${p.name} が福袋から ${chosen.map(x=>x.name).join('、')} を選びました`);
+  return true;
+}
+const parseBagChoice=v=>{const [bagId,list='']=String(v).split(':');return [bagId,list.split(',').filter(Boolean).map(Number)]};
+function toggleBagChoice(bagId,index){
+  const now=bagChoices.get(bagId)||[];
+  bagChoices.set(bagId,now.includes(index)?now.filter(x=>x!==index):[...now,index].slice(0,2));
+  render();
+}
+async function confirmBagChoice(playerUid,bagId){
+  if(isOnlineRoom()&&playerUid!==onlineRoom.uid)return;
+  const bag=state.auction?.players.find(p=>p.uid===playerUid)?.picks.find(x=>x.id===bagId&&x.isBag);
+  const indexes=bagChoices.get(bagId)||[];
+  if(!bag||!indexes.length||pendingSells.has(bagId))return;
+  if(!confirm(`${indexes.map(i=>`「${bag.contents[i].name}」`).join('と')}の${indexes.length}匹に決めますか？\nあとから変えられません。`))return;
+  const auc=state.auction;
+  if(!isOpening(auc))return alert('福袋を開ける時間は終わりました');
+  if(isGuestRoom()){
+    if(!onlineRoom.connected)return alert('接続が切れています。つながってからもう一度お試しください');
+    pendingSells.add(bagId);render();
+    try{
+      await fb.set(fb.push(roomRef('sells/'+auc.sellPhaseId)),{uid:fb.uid,pickId:`${bagId}:${indexes.join(',')}`,ts:fb.serverTimestamp()});
+    }catch(e){
+      pendingSells.delete(bagId);render();
+      alert('選んだ内容を送れませんでした：'+roomErrorText(e));
+    }
+    return;
+  }
+  if(applyBagOpen(auc,playerUid,bagId,indexes))await syncAuctionAfterChange();
+}
+
 function applySell(auc,playerUid,pickId){
   const i=auc.players.findIndex(p=>p.uid===playerUid),p=auc.players[i];
   const k=p?p.picks.findIndex(x=>x.id===pickId):-1;
@@ -1074,13 +1176,13 @@ function applySell(auc,playerUid,pickId){
 }
 
 async function sellAuctionPick(playerUid,pickId){
-  if(!isSellPhaseActive(state.auction))return alert('売却フェーズ中のみ半額売却ができます');
+  if(!isSellPhaseActive(state.auction)||state.auction.opening)return alert('売却フェーズ中のみ半額売却ができます');
   if(isOnlineRoom()&&playerUid!==onlineRoom.uid)return alert('自分の獲得ポケモンのみ売却できます');
   const target=state.auction.players.find(p=>p.uid===playerUid)?.picks.find(x=>x.id===pickId);
   if(!target)return alert('対象のポケモンが見つかりません');
   if(!confirm(`「${target.name}」を半額の ${halfRefund(target.price).toLocaleString()} オルカで売却しますか？${target.fromBag?'\n※福袋から獲得したポケモンのため、再度福袋には入りません。':'\n※売却されたポケモンは福袋に入ります（一度出たポケモンとして再出品はされません）。'}`))return;
   const auc=state.auction;
-  if(!isSellPhaseActive(auc))return alert('売却の時間が終了しました');
+  if(!isSellPhaseActive(auc)||auc.opening)return alert('売却の時間が終了しました');
   if(isGuestRoom()){
     if(!onlineRoom.connected)return alert('接続が切れています。つながってからもう一度お試しください');
     pendingSells.add(pickId);render();
@@ -1213,9 +1315,9 @@ function settleLot(auc,lot,top){
   const winnerName=i>=0?auc.players[i].name:null,amount=i>=0?top.amount:0;
   if(i>=0){
     const won=lot.isBag
-      ?contents.map(x=>({id:uid(),name:x.name,dex:x.dex,price:Math.floor(amount/Math.max(1,contents.length)),fromBag:true}))
-      :[{id:uid(),name:lot.pokemon,dex:lot.dex,price:amount,fromBag:false}];
-    auc.players[i].picks=[...auc.players[i].picks,...won];
+      ?{id:uid(),name:`🎁 福袋（${contents.length}体入り）`,dex:'BAG',price:amount,fromBag:true,isBag:true,contents:contents.map(x=>({name:x.name,dex:x.dex}))}
+      :{id:uid(),name:lot.pokemon,dex:lot.dex,price:amount,fromBag:false};
+    auc.players[i].picks=[...auc.players[i].picks,won];
     if(auc.budgetEnabled)auc.balances[i]-=amount;
     if(lot.isBag){
       auc.bagPool=[];
@@ -1238,8 +1340,9 @@ async function aucExportTeams(){
   const auc=state.auction;if(!auc)return;
   let savedCount=0;
   for(const p of auc.players){
-    if(p.picks&&p.picks.length){
-      const fullPokes=p.picks.map(pk=>{
+    const picks=p.picks.filter(x=>!x.isBag); // 開けていない福袋はポケモンではないので含めない
+    if(picks.length){
+      const fullPokes=picks.map(pk=>{
         const base=state.pokemon.find(x=>x.name===pk.name)||{name:pk.name,dex:pk.dex,types:[],stats:[]};
         return {...base,item:`落札 ${pk.price?pk.price.toLocaleString()+'オルカ':''}`};
       });
@@ -1249,7 +1352,7 @@ async function aucExportTeams(){
   }
   if(!savedCount)return alert('獲得ポケモンがいるプレイヤーがまだいません');
   await saveRender();
-  alert(`${savedCount}人分のチームを「B：保存したチーム」へ保存しました！`);
+  alert(`${savedCount}人分のチームを「B：保存したチーム」へ保存しました！${hasBag(auc)?'\n※まだ開けていない福袋は含まれていません。':''}`);
 }
 
 async function scout(){let d=state.draft;if(!d)return alert('先にドラフトを開始してください');let actor=Number($('#scout-actor').value);if((d.scoutUsed?.[actor]||0)>=(d.scoutLimit||1))return alert('この参加者のスカウト回数の上限です');let [owner,name]=($('#scout-target').value||'').split('|');owner=Number(owner);if(!name)return alert('対象ポケモンがありません');if(actor===owner)return alert('自分のポケモンは対象にできません');d.scouted=d.scouted||{};d.scouted[actor]=d.scouted[actor]||[];if(d.scouted[actor].includes(name))return alert('同じポケモンへのスカウトは再挑戦できません');let target=d.players[owner].picks.find(x=>x.name===name);if(!target)return alert('対象ポケモンが見つかりません');d.scouted[actor].push(name);d.lastScout=d.lastScout||{};d.lastScout[actor]=name;d.scoutUsed=d.scoutUsed||{};d.scoutUsed[actor]=(d.scoutUsed[actor]||0)+1;let ok=Math.random()<.5;if(ok){d.players[owner].picks=d.players[owner].picks.filter(x=>x.name!==name);d.players[actor].picks.push(target)}const message=`<div class="result">${ok?'成功！':'失敗'}：${esc(name)} ${ok?'を'+esc(d.players[actor].name)+'へ移動しました。':'は移動しません。'}</div>`;await writeState();render();$('#scout-result').innerHTML=message}

@@ -19,6 +19,7 @@ body.dark{color-scheme:dark;--bg:#08090b;--panel:#121418;--panel2:#1c2026;--text
 @media(max-width:1000px){.room-stage{grid-template-columns:1fr}}@media(max-width:680px){.room-bar{margin-bottom:10px}.room-bar h1{font-size:16px}.lot-name{font-size:23px}.lot-top{margin:10px 0}.lot-top b{font-size:21px}.players{grid-template-columns:1fr}}
 .input-dialog{width:min(440px,calc(100vw - 32px));background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:20px}.input-dialog::backdrop{background:rgba(0,0,0,.5)}.input-dialog h3{margin-top:0}.input-dialog button{min-height:44px}
 .toast{position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:30;width:max-content;max-width:calc(100vw - 32px);background:#74461f;color:#fff;padding:12px 18px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.3);font-weight:700;text-align:center;pointer-events:none}.toast[hidden]{display:none}
+.bracket{overflow-x:auto;margin:14px 0;padding-bottom:6px}.bracket svg{display:block;margin:0 auto}.brackets{display:flex;flex-wrap:wrap;gap:14px}.brackets>section{flex:1 1 280px;min-width:0;border:1px solid var(--line);border-radius:14px;padding:12px}.brackets h4{margin:0;text-align:center}
 .start-price{display:inline-block;margin:8px 0;background:#7a5200;color:#fff;border-radius:99px;padding:5px 13px;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
 .chance{position:fixed;inset:0;z-index:40;display:grid;place-items:center;overflow:hidden;pointer-events:none;text-align:center;color:#fff;background:#140d02;animation:chance-out .35s 2.75s forwards}
 .chance::before{content:"";position:absolute;width:220vmax;height:220vmax;background:repeating-conic-gradient(#ffc83d55 0 9deg,transparent 9deg 18deg);animation:chance-spin 9s linear infinite}
@@ -454,7 +455,7 @@ function render(){
   });
 }
 
-function homePage(){return `${head('Pokémon Champions Casino','企画・抽選・ドラフト・大会をまとめて管理。','LOCAL & ONLINE HUB')}<div class="hero"><h1>運と戦略で、自分だけのバトルを。</h1><p>基本機能は端末内で完結し、オークション（D）では招待URLからスマホ・PCで参加してリアルタイム入札＆定期売却フェーズ・福袋が可能です。</p></div><div class="stat-grid"><div class="stat"><b>${state.pokemon.length}</b><small>ポケモン記録</small></div><div class="stat"><b>${state.moves.length}</b><small>技</small></div><div class="stat"><b>${state.abilities.length}</b><small>特性</small></div><div class="stat"><b>${state.items.length}</b><small>道具名</small></div></div><div class="grid three">${card('🎯 A：企画ルーレット',`<p>重み付き抽選、お気に入り、保存、履歴。</p>${btn('企画を開く','go-a')}`)}${card('🎲 B：ポケモン・道具',`<p>重複なし抽選、チーム保存、画像出力。</p>${btn('抽選を開く','go-b','green')}`)}${card('⚔ C：ドラフト・対戦',`<p>スネーク・固定順・ランダム順、スカウト、ガチャ、対戦記録。</p>${btn('ドラフトを開く','go-c','orange')}`)}${card('💰 D：オークション',`<p>勝ち取りログ・入力値保持・出品上限・重複なし・時間切れロック・売却フェーズ・福袋。</p>${btn('オークションを開く','go-d','orange')}`)}${card('🏆 E：大会管理',`<p>11形式、対戦表、勝敗、順位、履歴。</p>${btn('大会を開く','go-e','purple')}`)}</div><h2 class="section-title">データの確認</h2><div class="notice">提供された6種類のデータを登録済みです。すぐに各機能を利用できます。更新・追加はデータ管理から行えます。</div><div class="footer">非公式の個人用ファンツール。ゲームとの直接連携はありません。</div>`}
+function homePage(){return `${head('Pokémon Champions Casino','企画・抽選・ドラフト・大会をまとめて管理。','LOCAL & ONLINE HUB')}<div class="hero"><h1>運と戦略で、自分だけのバトルを。</h1><p>基本機能は端末内で完結し、オークション（D）では招待URLからスマホ・PCで参加してリアルタイム入札＆定期売却フェーズ・福袋が可能です。</p></div><div class="stat-grid"><div class="stat"><b>${state.pokemon.length}</b><small>ポケモン記録</small></div><div class="stat"><b>${state.moves.length}</b><small>技</small></div><div class="stat"><b>${state.abilities.length}</b><small>特性</small></div><div class="stat"><b>${state.items.length}</b><small>道具名</small></div></div><div class="grid three">${card('🎯 A：企画ルーレット',`<p>重み付き抽選、お気に入り、保存、履歴。</p>${btn('企画を開く','go-a')}`)}${card('🎲 B：ポケモン・道具',`<p>重複なし抽選、チーム保存、画像出力。</p>${btn('抽選を開く','go-b','green')}`)}${card('⚔ C：ドラフト・対戦',`<p>スネーク・固定順・ランダム順、スカウト、ガチャ、対戦記録。</p>${btn('ドラフトを開く','go-c','orange')}`)}${card('💰 D：オークション',`<p>勝ち取りログ・入力値保持・出品上限・重複なし・時間切れロック・売却フェーズ・福袋。</p>${btn('オークションを開く','go-d','orange')}`)}${card('🏆 E：大会管理',`<p>12形式、対戦表、勝敗、順位、履歴。</p>${btn('大会を開く','go-e','purple')}`)}</div><h2 class="section-title">データの確認</h2><div class="notice">提供された6種類のデータを登録済みです。すぐに各機能を利用できます。更新・追加はデータ管理から行えます。</div><div class="footer">非公式の個人用ファンツール。ゲームとの直接連携はありません。</div>`}
 
 function aPage(){const cats=[...new Set(state.ideas.map(x=>x.category))];return `${head('A：企画ルーレット','企画を重み付きで抽選。重みの合計が100でなくても実行できます。','MODE A')}${state.ideas.length?'':'<div class="notice">企画データが未登録です。データ管理から企画CSVを読み込んでください。</div>'}<div class="grid"><section class="card"><h3>抽選設定</h3>${field('カテゴリー',`<select id="a-cat"><option value="*">すべて</option>${cats.map(c=>`<option>${esc(c)}</option>`).join('')}</select>`)}${field('抽選数',`<select id="a-count">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===1?'selected':''}>${n}</option>`).join('')}</select>`)}<div class="actions">${btn('抽選する','draw-idea')}</div><div id="a-result"></div></section><section class="card"><h3>企画の追加</h3>${field('カテゴリー',`<input id="idea-cat" placeholder="例：タイプ系">`)}${field('企画名',`<input id="idea-name" placeholder="企画名">`)}${field('重み',`<input id="idea-weight" type="number" min="0" step="0.1" value="1">`)}${btn('企画を追加','add-idea')}</section></div><h2 class="section-title">企画一覧・重み設定</h2><div class="list">${state.ideas.map(x=>`<div class="list-row"><div><b>${esc(x.name)}</b><small>${esc(x.category)}</small><label class="small muted" for="idea-weight-${x.id}">抽選重み</label><input id="idea-weight-${x.id}" type="number" min="0" step="0.1" value="${Number(x.weight)||0}" style="width:100px;padding:6px 8px"></div><div class="row-actions"><button class="secondary" data-act="save-idea-weight" data-id="${x.id}">重み保存</button><button class="secondary" data-act="fav-idea" data-id="${x.id}">${x.favorite?'★':'☆'}</button><button class="secondary" data-act="save-idea" data-id="${x.id}">保存</button><button class="danger" data-act="del-idea" data-id="${x.id}">削除</button></div></div>`).join('')||'<div class="empty">企画データがありません</div>'}</div><h2 class="section-title">お気に入り・個別保存</h2>${card('お気に入り',state.ideas.filter(x=>x.favorite).map(x=>`<span class="pill">${esc(x.name)}</span>`).join('')||'<p>まだありません</p>')}${card('個別保存',state.savedIdeas.map(x=>`<div class="list-row"><b>${esc(x.name)}</b><button class="danger" data-act="unsave-idea" data-id="${x.id}">削除</button></div>`).join('')||'<p>保存した企画はありません</p>')}<h2 class="section-title">抽選履歴</h2>${historyList('ideaHistory')}`}
 function historyList(key){const arr=state[key]||[];return arr.length?`<div class="list">${arr.map((h,i)=>`<div class="list-row"><div><b>${esc(h.title||h.result||'履歴')}</b><small>${dateLabel(h.date)}</small></div><div class="row-actions"><button class="secondary" data-act="history-show" data-key="${key}" data-index="${i}">詳細</button><button class="danger" data-act="history-del" data-key="${key}" data-index="${i}">削除</button></div></div>`).join('')}</div>`:'<div class="empty">履歴はありません</div>'}
@@ -843,10 +844,10 @@ function auctionRecords(auc){
   </details>`;
 }
 
-function ePage(){const formats=['チーム総当たり','個人総当たり','ノックアウト','トーナメント','勝ち点制','勝率ランキング','シングル・ダブル混合','3体固定選出','勝利数ポイントレース','敗者交代制','1体中心チーム戦'];const defaultPlayers=prefillTournamentPlayers||(state.auction?state.auction.players.map(p=>p.name).join('\n'):'');return `${head('E：大会管理','11種類の形式に対応。対戦表の生成、勝敗入力、途中参加・離脱、順位管理。','MODE E')}<section class="card"><h3>大会を作成</h3>${field('大会形式',`<select id="t-format">${formats.map((x,i)=>`<option value="${i}">${x}</option>`).join('')}</select>`)}${field('参加者（1行に1人、2〜40人）',`<textarea id="t-players" placeholder="プレイヤーA&#10;プレイヤーB&#10;プレイヤーC&#10;プレイヤーD">${esc(defaultPlayers)}</textarea>`)}<div class="row">${field('シード',`<select id="t-seed"><option value="random">ランダム</option><option value="manual">入力順（手動）</option></select>`)}${field('対戦',`<select id="t-game"><option value="single">シングル</option><option value="double">ダブル</option><option value="mixed">混合</option></select>`)}</div>${btn('大会・対戦表を作成','t-create','purple')}</section>${state.tournamentImageHistory?.length?`<h2 class="section-title">大会結果画像の履歴（直近3件）</h2><div class="list">${state.tournamentImageHistory.map(x=>`<div class="list-row"><div><b>${esc(x.name)}</b><small>${dateLabel(x.date)}</small></div><button class="secondary" data-act="t-image-show" data-id="${x.id}">表示</button></div>`).join('')}</div>`:''}${state.tournaments.length?`<h2 class="section-title">保存中・過去の大会</h2><div class="list">${state.tournaments.map(t=>`<div class="list-row"><div><b>${esc(t.name)}</b><small>${esc(t.formatName)} · ${dateLabel(t.date)} · ${t.players.length}人</small></div><div class="row-actions"><button class="secondary" data-act="t-open" data-id="${t.id}">開く</button><button class="danger" data-act="t-del" data-id="${t.id}">削除</button></div></div>`).join('')}</div>`:'<div class="empty">大会履歴はありません</div>'}<div id="t-detail"></div>`}
+function ePage(){const formats=['チーム総当たり','個人総当たり','ノックアウト','トーナメント','勝ち点制','勝率ランキング','シングル・ダブル混合','3体固定選出','勝利数ポイントレース','敗者交代制','1体中心チーム戦','負け上がりトーナメント'];const defaultPlayers=prefillTournamentPlayers||(state.auction?state.auction.players.map(p=>p.name).join('\n'):'');return `${head('E：大会管理','12種類の形式に対応。対戦表の生成、勝敗入力、途中参加・離脱、順位管理。','MODE E')}<section class="card"><h3>大会を作成</h3>${field('大会形式',`<select id="t-format">${formats.map((x,i)=>`<option value="${i}">${x}</option>`).join('')}</select>`)}${field('参加者（1行に1人、2〜40人）',`<textarea id="t-players" placeholder="プレイヤーA&#10;プレイヤーB&#10;プレイヤーC&#10;プレイヤーD">${esc(defaultPlayers)}</textarea>`)}<div class="row">${field('シード',`<select id="t-seed"><option value="random">ランダム</option><option value="manual">入力順（手動）</option></select>`)}${field('対戦',`<select id="t-game"><option value="single">シングル</option><option value="double">ダブル</option><option value="mixed">混合</option></select>`)}</div>${btn('大会・対戦表を作成','t-create','purple')}</section>${state.tournamentImageHistory?.length?`<h2 class="section-title">大会結果画像の履歴（直近3件）</h2><div class="list">${state.tournamentImageHistory.map(x=>`<div class="list-row"><div><b>${esc(x.name)}</b><small>${dateLabel(x.date)}</small></div><button class="secondary" data-act="t-image-show" data-id="${x.id}">表示</button></div>`).join('')}</div>`:''}${state.tournaments.length?`<h2 class="section-title">保存中・過去の大会</h2><div class="list">${state.tournaments.map(t=>`<div class="list-row"><div><b>${esc(t.name)}</b><small>${esc(t.formatName)} · ${dateLabel(t.date)} · ${t.players.length}人</small></div><div class="row-actions"><button class="secondary" data-act="t-open" data-id="${t.id}">開く</button><button class="danger" data-act="t-del" data-id="${t.id}">削除</button></div></div>`).join('')}</div>`:'<div class="empty">大会履歴はありません</div>'}<div id="t-detail"></div>`}
 
 function dataPage(){const kinds=[['pokemon','ポケモン'],['moves','技'],['abilities','特性'],['items','道具・きのみ'],['ideas','企画'],['weightData','重さデータ']];const opts=kinds.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('');const stats=kinds.map(x=>`<div class="stat"><b>${(state[x[0]]||[]).length}</b><small>${x[1]}</small></div>`).join('');return `${head('データ管理','CSVを読み込んで、アプリ内の抽選・検索・大会機能に反映します。','DATA CENTER')}<div class="notice">6種類のマスターデータを初期登録済みです。CSVはこの端末のブラウザ内に保存されます。読み込み前に内容を確認し、必ず元CSVとJSONバックアップを保管してください。</div><div class="stat-grid">${stats}</div><div class="grid"><section class="card"><h3>CSVを読み込む</h3><p>1種類ずつ読み込みます。1行目は列名（ヘッダー）にしてください。</p>${field('データの種類',`<select id="csv-import-kind">${opts}</select>`)}<input type="file" id="csv-import-file" accept=".csv,text/csv"><div class="actions">${btn('CSVを確認して読み込む','csv-import','green')}</div><p class="small muted">同じ名前のデータは既存レコードを更新し、新しい名前は追加します。読み込み前に件数と重複数を確認します。</p></section><section class="card"><h3>CSVテンプレート</h3><p>必要な列名を含む空のテンプレートをダウンロードできます。</p>${field('種類',`<select id="csv-template-kind">${opts}</select>`)}${btn('テンプレートをダウンロード','csv-template','secondary')}</section></div><div class="grid"><section class="card"><h3>データ検索・確認</h3>${field('種類',`<select id="data-kind">${opts}</select>`)}${field('キーワード',`<input id="data-query" placeholder="名前・タイプ・効果など">`)}${btn('検索','data-search')}<div id="data-results"></div></section><section class="card"><h3>CSVを書き出す</h3>${field('種類',`<select id="csv-kind">${opts}</select>`)}${btn('CSVをダウンロード','csv-export','secondary')}</section></div><div class="grid"><section class="card"><h3>JSONバックアップ</h3><p>マスターデータ、設定、チーム、履歴、大会の情報をまとめて保存します。</p>${btn('バックアップを保存','backup','green')}</section><section class="card"><h3>JSON復元</h3><p>バックアップの内容で現在のデータを置き換えます。復元前に現在の状態を保存してください。</p><input type="file" id="restore-file" accept=".json,application/json">${btn('バックアップを復元','restore','danger')}</section></div>`}
-function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。出品回数は、空欄なら参加人数×6＋30回になり、その中に準伝説が必ず2体以上出ます（主催者が途中で終えたときや、自分で出品を選んだときを除く）。準伝説は30,000オルカからスタートし（主催者がルールで変更できます）、登場すると「チャンス！」の演出が出ます。ほかのポケモンと福袋は1,000オルカからです。福袋は1匹分の枠で持ち、競りのあと主催者が「福袋を開ける」に進むと、買った人が中から1匹か2匹を選びます。2匹選んでも枠は1匹分のままです。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
+function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。出品回数は、空欄なら参加人数×6＋30回になり、その中に準伝説が必ず2体以上出ます（主催者が途中で終えたときや、自分で出品を選んだときを除く）。準伝説は30,000オルカからスタートし（主催者がルールで変更できます）、登場すると「チャンス！」の演出が出ます。ほかのポケモンと福袋は1,000オルカからです。福袋は1匹分の枠で持ち、競りのあと主催者が「福袋を開ける」に進むと、買った人が中から1匹か2匹を選びます。2匹選んでも枠は1匹分のままです。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。「ノックアウト」と「トーナメント」では、上下から中央の決勝へ進むトーナメント表が出て、勝ち進んだ線が赤くなります。「負け上がりトーナメント」では、負けた人同士の試合が続き、1位から最下位まで全員の順位が決まります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
 function downloadTemplate(){const kind=$('#csv-template-kind')?.value||'pokemon';const headers={pokemon:['dex','name','form','types','stats','abilities','height','weight','generation','evolution','classification','normalColor','shinyColor'],moves:['name','type','category','power','accuracy','pp','contact','protect','target','effect'],abilities:['name','effect','pokemon'],items:['name','kind','effect','acquisition'],ideas:['category','name','weight'],weightData:['rank','dex','name','baseStats','weightKg','sourceColumn6']};const csv='\ufeff'+headers[kind].map(csvCell).join(',')+'\r\n';download(csv,`PCC_${kind}_template.csv`,'text/csv;charset=utf-8')}
 function settingsPage(){return `${head('設定','表示・操作・保存の設定。','SETTINGS')}<section class="card"><h3>表示設定</h3>${field('テーマ',`<select id="set-theme"><option value="light" ${state.settings.theme==='light'?'selected':''}>白・ライト</option><option value="dark" ${state.settings.theme==='dark'?'selected':''}>黒・ダーク</option></select>`)}${field('文字サイズ',`<select id="set-font"><option value="13">小さめ</option><option value="15" ${state.settings.fontSize===15?'selected':''}>標準</option><option value="17">大きめ</option><option value="19">特大</option></select>`)}<div class="inline-check"><input type="checkbox" id="set-anim" ${state.settings.animations?'checked':''}><label for="set-anim">抽選演出を有効にする</label></div><div class="inline-check"><input type="checkbox" id="set-skip" ${state.settings.skip?'checked':''}><label for="set-skip">抽選結果をすぐ表示する</label></div>${btn('設定を保存','settings-save')}</section><section class="card"><h3>履歴保持数</h3>${field('企画・ポケモン・道具の履歴',`<select id="set-history"><option value="1" ${(state.settings.historyLimit||5)===1?'selected':''}>1件</option><option value="2" ${(state.settings.historyLimit||5)===2?'selected':''}>2件</option><option value="3" ${(state.settings.historyLimit||5)===3?'selected':''}>3件</option><option value="4" ${(state.settings.historyLimit||5)===4?'selected':''}>4件</option><option value="5" ${(state.settings.historyLimit||5)===5?'selected':''}>5件</option></select>`)}<p>古い履歴から削除します。</p>${btn('履歴保持数を保存','history-limit-save','secondary')}${btn('古い履歴を整理','trim-history','secondary')}</section>`}
 
@@ -1475,18 +1476,208 @@ async function scout(){let d=state.draft;if(!d)return alert('先にドラフト�
 function gacha(){let n=Math.max(1,Number($('#g-count').value)||6),type=$('#g-type').value,cls=$('#g-class').value,pool=availablePokemon({type,class:cls});if(!pool.length)return alert('条件に一致するポケモンがありません');let chosen=[],seen=new Set();for(const p of shuffle(pool)){if(chosen.length>=n)break;if(!seen.has(p.dex)){seen.add(p.dex);chosen.push(p)}}gachaSession={pool:chosen,count:n,rerolls:0,filter:{type,class:cls}};showGacha(chosen)}
 function showGacha(a){$('#g-result').innerHTML=`<div class="result"><b>ガチャ結果（引き直し ${gachaSession.rerolls}/3）</b>${a.map(p=>`<div class="list-row"><b>${esc(p.name)}</b><small>${p.types.join('・')}</small></div>`).join('')}<div class="actions"><button class="secondary" data-act="gacha-reroll" ${gachaSession.rerolls>=3?'disabled':''}>引き直す（最大3回）</button><button class="green" data-act="gacha-save">チーム保存</button></div></div>`}
 function saveBattle(){let a=$('#battle-a').value.trim(),b=$('#battle-b').value.trim(),r=$('#battle-result').value;if(!a||!b||a===b)return alert('異なる2人の名前を入力してください');state.battleHistory.unshift({id:uid(),date:new Date().toISOString(),a,b,result:r,winner:r==='a'?a:r==='b'?b:null,note:$('#battle-note').value});saveRender()}
-const FORMAT_NAMES=['チーム総当たり','個人総当たり','ノックアウト','トーナメント','勝ち点制','勝率ランキング','シングル・ダブル混合','3体固定選出','勝利数ポイントレース','敗者交代制','1体中心チーム戦'];
+const FORMAT_NAMES=['チーム総当たり','個人総当たり','ノックアウト','トーナメント','勝ち点制','勝率ランキング','シングル・ダブル混合','3体固定選出','勝利数ポイントレース','敗者交代制','1体中心チーム戦','負け上がりトーナメント'];
 function roundRobin(names){let a=[...names];if(a.length%2)a.push(null);let rounds=[];for(let r=0;r<a.length-1;r++){let matches=[];for(let i=0;i<a.length/2;i++){let x=a[i],y=a[a.length-1-i];if(x!==null&&y!==null)matches.push({a:x,b:y,result:null,bye:false});else if(x!==null||y!==null)matches.push({a:x??y,b:null,result:'a',bye:true})}matches.forEach(m=>m.round=r+1);rounds.push(matches);a=[a[0],a[a.length-1],...a.slice(1,-1)]}return rounds.flat()}
-function createTournament(){let names=$('#t-players').value.split(/\n/).map(x=>x.trim()).filter(Boolean);if(names.length<2||names.length>40)return alert('参加者は2〜40人です');if($('#t-seed').value==='random')names=shuffle(names);let fi=Number($('#t-format').value),matches;if([0,1,4,5,6,7,8,9,10].includes(fi))matches=roundRobin(names);else{matches=[];for(let i=0;i<names.length;i+=2){if(names[i+1])matches.push({a:names[i],b:names[i+1],result:null,bye:false,round:1});else matches.push({a:names[i],b:null,result:'a',bye:true,round:1})}}let game=$('#t-game').value;if(game==='mixed')matches.forEach(m=>m.game=(m.round||1)%2?'シングル':'ダブル');else matches.forEach(m=>m.game=game==='double'?'ダブル':'シングル');let t={id:uid(),name:`${FORMAT_NAMES[fi]}大会`,format:fi,formatName:FORMAT_NAMES[fi],date:new Date().toISOString(),players:names.map(name=>({name,active:true})),matches,game,history:[],round:1,selections:{},partyChanges:{}};state.tournaments.unshift(t);state.tournaments=state.tournaments.slice(0,3);writeState();render();openTournament(t.id)}
-function openTournament(id){let t=state.tournaments.find(x=>x.id===id);if(!t)return;let detail=$('#t-detail');if(!detail){render();detail=$('#t-detail')}detail.innerHTML=`<h2 class="section-title">${esc(t.name)}</h2><section class="card"><div class="row"><div><b>${esc(t.formatName)}</b><small>${t.players.length}人 · ${dateLabel(t.date)} · ${t.game}</small></div><div class="actions">${btn('結果画像を保存','t-export','secondary')}</div></div><h3>参加者管理</h3>${t.players.map((p,i)=>`<div class="list-row"><b>${esc(p.name)} ${p.active?'':'（離脱）'} ${t.format===9?`／敗者交代 ${t.partyChanges[p.name]||0}回`:''}</b><button class="secondary" data-act="t-leave-player" data-id="${id}" data-player="${i}">離脱</button></div>`).join('')}<div class="row">${field('途中参加',`<input id="t-new-player" placeholder="参加者名">`)}<button data-act="t-add-player" data-id="${id}" class="fit">追加</button></div>${[7,10].includes(t.format)?`<h3>${t.format===7?'3体固定選出':'中心ポケモン設定'}</h3><div class="list">${t.players.map((p,i)=>`<div class="list-row"><div><b>${esc(p.name)}</b><small>${(t.selections[p.name]||[]).map(esc).join('、')||'未設定'}</small></div><div class="row-actions">${Array.from({length:t.format===7?3:1},(_,j)=>`<select id="t-select-${i}-${j}"><option value="">${t.format===7?'選出'+(j+1):'中心ポケモン'}</option>${state.pokemon.map(pk=>`<option value="${esc(pk.name)}">${esc(pk.name)}</option>`).join('')}</select>`).join('')}<button data-act="t-save-selection" data-id="${id}" data-player="${i}">保存</button></div></div>`).join('')}</div>`:''}<h3>対戦表・勝敗</h3><div class="list">${t.matches.map((m,i)=>`<div class="list-row"><div><b>${esc(m.a)} ${m.b?'vs '+esc(m.b):'（不戦勝）'} ${m.game?`／${m.game}`:''}</b><small>${m.b?(m.result==='a'?esc(m.a)+' の勝ち':m.result==='b'?esc(m.b)+' の勝ち':m.result==='draw'?'引き分け':'未実施'):'不戦勝は勝ちとして計上'}</small></div>${m.b?`<div class="row-actions"><button class="secondary" data-act="t-result" data-id="${id}" data-match="${i}" data-result="a">A勝ち</button><button class="secondary" data-act="t-result" data-id="${id}" data-match="${i}" data-result="draw">引分</button><button class="secondary" data-act="t-result" data-id="${id}" data-match="${i}" data-result="b">B勝ち</button><button class="danger" data-act="t-result" data-id="${id}" data-match="${i}" data-result="fa">A不戦敗</button><button class="danger" data-act="t-result" data-id="${id}" data-match="${i}" data-result="fb">B不戦敗</button><button class="secondary" data-act="t-edit-match" data-id="${id}" data-match="${i}">対戦者編集</button></div>`:'<span class="pill">BYE</span>'}</div>`).join('')}</div><h3>順位表</h3>${rankingTable(t)}${btn('同率者の追加試合を作成','t-tiebreak','purple')}</section>`}
+// ノックアウト・トーナメントの表。試合ごとに回戦(round)と、その回戦での位置(slot)を持ち、
+// slot 2n と 2n+1 の勝者が、次の回戦の slot n で当たる
+// 負け上がり(format 11)は、同じ回戦で負けた人同士を別の表(block)に集めて、全員の順位が決まるまで続ける。
+// block は、どの表の何回戦で負けたかを並べたもの。いちばん上の表は ''
+const isKnockout=t=>[2,3,11].includes(t.format);
+const koLoser=m=>m?.bye||koWinner(m)==null?null:m.result==='a'?m.b:m.a;
+const koWinner=m=>!m?.result||m.result==='draw'?null:m.bye||m.result==='a'?m.a:m.b;
+// 上下の山の人数差が1人以内になるように分ける。不戦勝は1回戦だけにできる
+function koFirstRound(names){
+  const split=(list,size)=>size<=1?[list]:[...split(list.slice(0,Math.ceil(list.length/2)),size/2),...split(list.slice(Math.ceil(list.length/2)),size/2)];
+  return split(names,2**(Math.ceil(Math.log2(names.length))-1)).map(([a,b],slot)=>({a,b:b??null,result:b==null?'a':null,bye:b==null,round:1,slot}));
+}
+// 回戦ごとに、いま有効な試合を位置の順に並べる。引き分けの再戦は同じ位置に入る
+function koRounds(t,block=''){
+  const rounds=[[]];
+  for(const m of t.matches){
+    if(m.tiebreak||(m.block||'')!==block||(m.slot==null&&m.result==='draw'))continue;
+    const list=rounds[(m.round||1)-1]||(rounds[(m.round||1)-1]=[]);
+    if(m.slot==null)m.slot=list.length; // 位置を持たない、前の版で作った大会
+    list[m.slot]=m;
+  }
+  return rounds;
+}
+// 表を順位の高い順に並べる。place はその表の1位の順位、size は人数、pairs は1回戦の組(未定は null)、
+// ranks は決まり方の分かっている順位と名前。visit は、表の中身を読む前に試合をそろえるときに使う
+function koBlocks(t,visit){
+  const out=[];
+  const walk=(block,place,given)=>{
+    const pairs=given||koRounds(t)[0].map(m=>({a:m.a,b:m.b,bye:!m.b}));
+    visit?.(block,pairs);
+    const rounds=koRounds(t,block);
+    let total=1;for(let n=pairs.length;n>1;n=Math.ceil(n/2))total++;
+    const ranks=[[place,koWinner(rounds[total-1]?.[0])]];
+    out.push({block,place,size:pairs.reduce((n,p)=>n+(p.bye?1:2),0),pairs,rounds,total,ranks});
+    if(t.format!==11)return;
+    for(let r=total;r>=1;r--){
+      const lost=r===1?pairs.flatMap((p,s)=>p.bye?[]:[koLoser(rounds[0][s])]):Array.from({length:2**(total-r)},(_,s)=>koLoser(rounds[r-1]?.[s]));
+      const from=place+2**(total-r);
+      if(lost.length===1)ranks.push([from,lost[0]]);
+      else if(lost.length)walk(block+r,from,koFirstRound(lost.map((_,i)=>i)).map(p=>({a:lost[p.a],b:p.bye?null:lost[p.b],bye:p.bye})));
+    }
+  };
+  walk('',1);
+  return out;
+}
+// 結果に合わせて次の試合を作る。対戦する人が変わったら、その先の試合は作り直す
+function koSync(t){
+  const off=new Set(t.players.filter(p=>!p.active).map(p=>p.name));
+  const blocks=koBlocks(t,(block,pairs)=>{
+    const old=koRounds(t,block);
+    const drop=(r,s)=>{t.matches=t.matches.filter(m=>m.tiebreak||(m.block||'')!==block||(m.round||1)!==r||m.slot!==s)};
+    const walkover=m=>{if(m&&!m.bye&&!m.result){if(off.has(m.a))m.result='b';else if(off.has(m.b))m.result='a'}};
+    const fit=(r,s,a,b,lone)=>{
+      const ready=a!=null&&(lone||b!=null);
+      let m=old[r-1]?.[s];
+      if(m&&(!ready||(!m.edited&&(m.a!==a||(m.b??null)!==b)))){drop(r,s);m=null}
+      if(!m&&ready){
+        m={a,b,result:lone?'a':null,bye:lone,round:r,slot:s,game:t.game==='mixed'?(r%2?'シングル':'ダブル'):t.game==='double'?'ダブル':'シングル'};
+        if(block)m.block=block;
+        t.matches.push(m);
+      }
+      walkover(m);
+      return m;
+    };
+    let now,count=pairs.length,r=1;
+    if(block)now=pairs.map((p,s)=>fit(1,s,p.a,p.b,p.bye));
+    else{now=old[0];now.forEach(walkover)}
+    while(count>1){
+      r++;
+      const before=count,prev=now;
+      count=Math.ceil(count/2);now=[];
+      for(let s=0;s<count;s++){
+        const lone=2*s+1>=before;
+        now[s]=fit(r,s,koWinner(prev[2*s]),lone?null:koWinner(prev[2*s+1]),lone);
+      }
+      (old[r-1]||[]).forEach((m,s)=>{if(s>=count)drop(r,s)});
+    }
+    t.matches=t.matches.filter(m=>m.tiebreak||(m.block||'')!==block||(m.round||1)<=r);
+  });
+  const live=new Set(blocks.map(b=>b.block));
+  t.matches=t.matches.filter(m=>m.tiebreak||live.has(m.block||''));
+}
+// この試合を変えると、ほかの試合の結果が消えるか。写しの上で試して確かめる
+function koBreaks(t,m,change){
+  const copy=JSON.parse(JSON.stringify(t)),x=copy.matches[t.matches.indexOf(m)];
+  const played=copy.matches.filter(y=>y!==x&&!y.bye&&y.result&&y.result!=='draw');
+  change(x);koSync(copy);
+  return played.some(y=>!copy.matches.includes(y));
+}
+const koLaterPlayed=(t,m)=>koBreaks(t,m,x=>{x.result=null});
+const okToRedo=(t,m)=>!koLaterPlayed(t,m)||confirm('この試合を変えると、先に進んだ試合の結果が消えて、やり直しになります。続けますか？');
+const koRoundName=(r,total)=>r===total?'決勝':r===total-1?'準決勝':`${r}回戦`;
+const koBlockName=b=>b.size===2?`${b.place}位決定戦`:`${b.place}〜${b.place+b.size-1}位決定`;
+function koMatchName(m,blocks){
+  const b=blocks.find(x=>x.block===(m.block||''));
+  if(!b?.block)return koRoundName(m.round||1,b?.total||1);
+  return m.round===b.total?`${b.place}位決定戦`:`${koBlockName(b)} ${m.round}回戦`;
+}
+// 負け上がりの順位表。決まった順位から名前が入る
+function placementTable(t){
+  const ranks=koBlocks(t).flatMap(b=>b.ranks).sort((x,y)=>x[0]-y[0]);
+  const count=(name,win)=>t.matches.filter(m=>!m.bye&&!m.tiebreak&&(win?koWinner(m):koLoser(m))===name).length;
+  return `<div class="table-wrap"><table class="table"><tr><th>順位</th><th>参加者</th><th>勝</th><th>負</th></tr>${ranks.map(([place,name])=>`<tr><td>${place}</td><td>${name==null?'<span class="muted">未定</span>':esc(name)}</td><td>${name==null?'':count(name,true)}</td><td>${name==null?'':count(name,false)}</td></tr>`).join('')}</table></div>`;
+}
+
+// 上の山は上から、下の山は下から中央の決勝へ進む表。勝ち進んだ線を赤くする
+function bracketSvg(t,color={text:'var(--text)',box:'var(--panel2)'},block=koBlocks(t)[0]){
+  const RED='#dc2626',GREY='#8b95a5',GAP=44,STEP=40,BOX=66;
+  const short=(s,n)=>{const c=[...String(s)];return c.length>n?c.slice(0,n-1).join('')+'…':c.join('')};
+  const {rounds,pairs}=block,counts=[pairs.length];
+  while(counts[counts.length-1]>1)counts.push(Math.ceil(counts[counts.length-1]/2));
+  const node=(r,s)=>{
+    const m=rounds[r]?.[s];
+    const kids=r?[node(r-1,2*s),...(2*s+1<counts[r-1]?[node(r-1,2*s+1)]:[])]:[pairs[s].a,...(pairs[s].bye?[]:[pairs[s].b])].map(name=>({name:name??'未定',kids:[],unknown:name==null}));
+    const w=koWinner(m);
+    return {kids,win:kids.length>1&&w!=null?(m.result==='a'?0:1):-1};
+  };
+  const top=counts.length-1,root=node(top,0),champion=koWinner(rounds[top]?.[0]);
+  const fought=n=>n.win>=0||(n.kids.length===1&&fought(n.kids[0])); // 1勝以上して勝ち上がった
+  const halves=root.kids.map(half=>{
+    const leaves=[];
+    const place=n=>{if(!n.kids.length){n.x=leaves.length*GAP;leaves.push(n)}else{n.kids.forEach(place);n.x=n.kids.reduce((v,k)=>v+k.x,0)/n.kids.length}};
+    place(half);
+    return {half,leaves,reach:Math.max(half.x,(leaves.length-1)*GAP-half.x)};
+  });
+  const names=halves.flatMap(x=>x.leaves.map(l=>l.name));
+  const nameH=Math.max(...names.map(n=>[...short(n,10)].length))*17+10;
+  const W=Math.max(260,2*Math.max(...halves.map(x=>x.reach))+GAP+10),arm=nameH+top*STEP+STEP,H=arm*2+BOX;
+  const grey=[],red=[],texts=[];
+  const line=(on,x1,y1,x2,y2)=>(on?red:grey).push(`M${x1} ${y1}L${x2} ${y2}`);
+  halves.forEach(({half,leaves},i)=>{
+    const dir=i?-1:1,base=i?H-nameH:nameH,shift=W/2-half.x;
+    const draw=(n,level,lit)=>{ // 線の始まる高さを返す
+      const y=base+dir*level*STEP;
+      if(!n.kids.length)return base;
+      n.kids.forEach((k,j)=>{
+        const won=n.kids.length>1?n.win===j:lit,from=draw(k,level-1,won);
+        line(won||fought(k),k.x+shift,from,k.x+shift,y);
+        if(n.kids.length>1)line(won,k.x+shift,y,n.x+shift,y);
+      });
+      return y;
+    };
+    const won=root.kids.length>1?root.win===i:champion!=null,from=draw(half,top,won),end=base+dir*arm-dir*nameH,mid=(from+end)/2;
+    line(won||fought(half),W/2,from,W/2,mid);line(won,W/2,mid,W/2,end);
+    for(const l of leaves)texts.push(`<text x="${l.x+shift}" y="${base-dir*7}" text-anchor="${i?'start':'end'}" style="writing-mode:vertical-rl;fill:${l.unknown?GREY:l.name===champion?RED:color.text}" font-size="16" font-weight="700">${esc(short(l.name,10))}<title>${esc(l.name)}</title></text>`);
+  });
+  const path=(d,c,w)=>d.length?`<path d="${d.join('')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="square"/>`:'';
+  return {width:W,height:H,svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="sans-serif" role="img" aria-label="${block.block?koBlockName(block):'トーナメント表'}${champion!=null?`。${block.block?block.place+'位':'優勝'} ${esc(champion)}`:''}">${path(grey,GREY,2.5)}${path(red,RED,5)}<rect x="${W/2-110}" y="${arm}" width="220" height="${BOX}" rx="14" style="fill:${color.box}" stroke="${champion!=null?RED:GREY}" stroke-width="${champion!=null?4:2}"/><text x="${W/2}" y="${arm+(champion!=null?25:40)}" text-anchor="middle" font-size="${champion!=null?14:18}" font-weight="700" style="fill:${color.text}">${block.block?`${block.place}位${champion!=null?'':'決定戦'}`:champion!=null?'🏆 優勝':'決勝'}</text>${champion!=null?`<text x="${W/2}" y="${arm+50}" text-anchor="middle" font-size="19" font-weight="800" fill="${RED}">${esc(short(champion,11))}</text>`:''}${texts.join('')}</svg>`};
+}
+
+function createTournament(){let names=$('#t-players').value.split(/\n/).map(x=>x.trim()).filter(Boolean);if(names.length<2||names.length>40)return alert('参加者は2〜40人です');if($('#t-seed').value==='random')names=shuffle(names);let fi=Number($('#t-format').value),matches;if([0,1,4,5,6,7,8,9,10].includes(fi))matches=roundRobin(names);else matches=koFirstRound(names);let game=$('#t-game').value;if(game==='mixed')matches.forEach(m=>m.game=(m.round||1)%2?'シングル':'ダブル');else matches.forEach(m=>m.game=game==='double'?'ダブル':'シングル');let t={id:uid(),name:`${FORMAT_NAMES[fi]}大会`,format:fi,formatName:FORMAT_NAMES[fi],date:new Date().toISOString(),players:names.map(name=>({name,active:true})),matches,game,history:[],round:1,selections:{},partyChanges:{}};if(isKnockout(t))koSync(t);state.tournaments.unshift(t);state.tournaments=state.tournaments.slice(0,3);writeState();render();openTournament(t.id)}
+function bracketsHtml(t){
+  const [main,...rest]=koBlocks(t),box=b=>`<div class="bracket">${bracketSvg(t,undefined,b).svg}</div>`;
+  return box(main)+(rest.length?`<div class="brackets">${rest.map(b=>`<section><h4>${koBlockName(b)}</h4>${box(b)}</section>`).join('')}</div>`:'');
+}
+// 一覧に出す順。勝ち抜きは回戦と位置の順にし、引き分けで再戦になった試合は old にする
+function matchOrder(t){
+  const list=t.matches.map((m,i)=>({m,i,old:false}));
+  if(!isKnockout(t))return list;
+  const blocks=koBlocks(t).map(b=>b.block),now=new Set(blocks.flatMap(b=>koRounds(t,b).flat()));
+  list.forEach(x=>{x.old=!x.m.tiebreak&&!now.has(x.m)});
+  const key=m=>m.tiebreak?1e9:blocks.indexOf(m.block||'')*1e5+(m.round||1)*1000+(m.slot??-1);
+  return list.sort((x,y)=>key(x.m)-key(y.m)||x.i-y.i);
+}
+function openTournament(id){let t=state.tournaments.find(x=>x.id===id);if(!t)return;let detail=$('#t-detail');if(!detail){render();detail=$('#t-detail')}const blocks=isKnockout(t)?koBlocks(t):[];detail.innerHTML=`<h2 class="section-title">${esc(t.name)}</h2><section class="card"><div class="row"><div><b>${esc(t.formatName)}</b><small>${t.players.length}人 · ${dateLabel(t.date)} · ${t.game}</small></div><div class="actions"><button class="secondary" data-act="t-export" data-id="${id}">結果画像を保存</button></div></div>${isKnockout(t)?`<h3>トーナメント表</h3>${bracketsHtml(t)}`:''}<h3>参加者管理</h3>${t.players.map((p,i)=>`<div class="list-row"><b>${esc(p.name)} ${p.active?'':'（離脱）'} ${t.format===9?`／敗者交代 ${t.partyChanges[p.name]||0}回`:''}</b><button class="secondary" data-act="t-leave-player" data-id="${id}" data-player="${i}">離脱</button></div>`).join('')}<div class="row">${field('途中参加',`<input id="t-new-player" placeholder="参加者名">`)}<button data-act="t-add-player" data-id="${id}" class="fit">追加</button></div>${[7,10].includes(t.format)?`<h3>${t.format===7?'3体固定選出':'中心ポケモン設定'}</h3><div class="list">${t.players.map((p,i)=>`<div class="list-row"><div><b>${esc(p.name)}</b><small>${(t.selections[p.name]||[]).map(esc).join('、')||'未設定'}</small></div><div class="row-actions">${Array.from({length:t.format===7?3:1},(_,j)=>`<select id="t-select-${i}-${j}"><option value="">${t.format===7?'選出'+(j+1):'中心ポケモン'}</option>${state.pokemon.map(pk=>`<option value="${esc(pk.name)}">${esc(pk.name)}</option>`).join('')}</select>`).join('')}<button data-act="t-save-selection" data-id="${id}" data-player="${i}">保存</button></div></div>`).join('')}</div>`:''}<h3>対戦表・勝敗</h3><div class="list">${matchOrder(t).map(({m,i,old})=>`<div class="list-row"><div>${isKnockout(t)&&!m.tiebreak?`<span class="pill">${koMatchName(m,blocks)}</span> `:''}<b>${esc(m.a)} ${m.b?'vs '+esc(m.b):'（不戦勝）'} ${m.game?`／${m.game}`:''}</b><small>${m.b?(m.result==='a'?esc(m.a)+' の勝ち':m.result==='b'?esc(m.b)+' の勝ち':m.result==='draw'?'引き分け':'未実施'):'不戦勝は勝ちとして計上'}</small></div>${old?'<span class="pill">再戦へ</span>':m.b?`<div class="row-actions"><button class="secondary" data-act="t-result" data-id="${id}" data-match="${i}" data-result="a">A勝ち</button><button class="secondary" data-act="t-result" data-id="${id}" data-match="${i}" data-result="draw">引分</button><button class="secondary" data-act="t-result" data-id="${id}" data-match="${i}" data-result="b">B勝ち</button><button class="danger" data-act="t-result" data-id="${id}" data-match="${i}" data-result="fa">A不戦敗</button><button class="danger" data-act="t-result" data-id="${id}" data-match="${i}" data-result="fb">B不戦敗</button><button class="secondary" data-act="t-edit-match" data-id="${id}" data-match="${i}">対戦者編集</button></div>`:'<span class="pill">BYE</span>'}</div>`).join('')}</div><h3>順位表</h3>${t.format===11?placementTable(t):`${rankingTable(t)}<button class="purple" data-act="t-tiebreak" data-id="${id}">同率者の追加試合を作成</button>`}</section>`;detail.querySelectorAll('.bracket').forEach(x=>{x.scrollLeft=(x.scrollWidth-x.clientWidth)/2})}
 function rankingTable(t){let stats=t.players.map(p=>({name:p.name,w:0,d:0,l:0,pts:0,played:0}));for(const m of t.matches){if(m.bye){let x=stats.find(s=>s.name===m.a);if(x){x.w++;x.pts+=3}continue}if(!m.result)continue;let a=stats.find(s=>s.name===m.a),b=stats.find(s=>s.name===m.b);if(!a||!b)continue;a.played++;b.played++;if(m.result==='draw'){a.d++;b.d++;a.pts++;b.pts++}else{let w=m.result==='a'?a:b,l=m.result==='a'?b:a;w.w++;w.pts+=3;l.l++}}if(t.format===4)stats.sort((a,b)=>b.pts-a.pts||b.w-a.w);else if(t.format===8)stats.sort((a,b)=>b.w-a.w||b.pts-a.pts);else stats.sort((a,b)=>(b.w/Math.max(1,b.played))-(a.w/Math.max(1,a.played))||b.pts-a.pts);return `<div class="table-wrap"><table class="table"><tr><th>順位</th><th>参加者</th><th>勝</th><th>分</th><th>負</th><th>勝率</th><th>勝ち点</th></tr>${stats.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.name)}</td><td>${s.w}</td><td>${s.d}</td><td>${s.l}</td><td>${(s.w/Math.max(1,s.played)*100).toFixed(1)}%</td><td>${s.pts}</td></tr>`).join('')}</table></div>`}
-function tResult(id,idx,result){let t=state.tournaments.find(x=>x.id===id),m=t?.matches[idx];if(!m)return;if(result==='fa'){m.result='b';m.forfeit=m.a}else if(result==='fb'){m.result='a';m.forfeit=m.b}else m.result=result;if(t.format===9&&m.b&&['a','b'].includes(m.result)){let loser=m.result==='a'?m.b:m.a;t.partyChanges[loser]=(t.partyChanges[loser]||0)+1}t.history.push({date:new Date().toISOString(),match:idx,result});if(m.tiebreak&&result==='draw'){t.matches.push({a:m.a,b:m.b,result:null,bye:false,round:m.round||1,rematch:true,tiebreak:true})}else if([2,3].includes(t.format)&&m.b){let r=m.round||1;if(result==='draw'){t.matches.push({a:m.a,b:m.b,result:null,bye:false,round:r,rematch:true})}else{let current=t.matches.filter(x=>(x.round||1)===r);if(current.every(x=>x.result)){let winners=current.map(x=>x.bye?x.a:x.result==='a'?x.a:x.result==='b'?x.b:null).filter(Boolean);if(winners.length>1){let nr=r+1;for(let i=0;i<winners.length;i+=2){if(winners[i+1])t.matches.push({a:winners[i],b:winners[i+1],result:null,bye:false,round:nr});else t.matches.push({a:winners[i],b:null,result:'a',bye:true,round:nr})}}}}}writeState();openTournament(id)}
-async function editMatch(id,idx){let t=state.tournaments.find(x=>x.id===id),m=t?.matches[idx];if(!m)return;const names=await inputDialog('対戦者を編集',[{label:'対戦者A',value:m.a},{label:'対戦者B（空欄でBYE）',value:m.b||''}]);if(!names)return;const [a,b]=names.map(x=>x.trim());if(!a)return alert('対戦者Aは必須です');m.a=a;m.b=b||null;m.bye=!b;if(!b)m.result='a';else m.result=null;writeState();openTournament(id)}
-function tAddPlayer(id){let t=state.tournaments.find(x=>x.id===id),name=$('#t-new-player')?.value.trim();if(!t||!name)return;if(t.players.length>=40)return alert('最大40人です');if(t.players.some(p=>p.name===name))return alert('同じ名前がいます');t.players.push({name,active:true});let played=new Set(t.matches.flatMap(m=>[m.a,m.b]));if(!played.has(name)){let rival=t.players.find(p=>p.name!==name&&p.active)?.name;if(rival)t.matches.push({a:name,b:rival,result:null,bye:false,added:true})}writeState();openTournament(id)}
+function tResult(id,idx,result){let t=state.tournaments.find(x=>x.id===id),m=t?.matches[idx];if(!m)return;const ko=isKnockout(t)&&!m.tiebreak&&m.b;if(ko){koRounds(t);const next=result==='draw'?null:['a','fb'].includes(result)?m.a:m.b;if(m.result&&koWinner(m)!==next&&!okToRedo(t,m))return}delete m.forfeit;if(result==='fa'){m.result='b';m.forfeit=m.a}else if(result==='fb'){m.result='a';m.forfeit=m.b}else m.result=result;if(t.format===9&&m.b&&['a','b'].includes(m.result)){let loser=m.result==='a'?m.b:m.a;t.partyChanges[loser]=(t.partyChanges[loser]||0)+1}t.history.push({date:new Date().toISOString(),match:idx,result});if(m.tiebreak&&result==='draw'){t.matches.push({a:m.a,b:m.b,result:null,bye:false,round:m.round||1,rematch:true,tiebreak:true})}else if(isKnockout(t)&&m.b){if(result==='draw')t.matches.push({a:m.a,b:m.b,result:null,bye:false,round:m.round||1,slot:m.slot,edited:m.edited||false,rematch:true,game:m.game,...(m.block?{block:m.block}:{})});koSync(t)}writeState();openTournament(id)}
+async function editMatch(id,idx){let t=state.tournaments.find(x=>x.id===id),m=t?.matches[idx];if(!m)return;const names=await inputDialog('対戦者を編集',[{label:'対戦者A',value:m.a},{label:'対戦者B（空欄でBYE）',value:m.b||''}]);if(!names)return;const [a,b]=names.map(x=>x.trim());if(!a)return alert('対戦者Aは必須です');const ko=isKnockout(t)&&!m.tiebreak;if(ko&&!b&&(m.block||(m.round||1)>1))return alert('対戦者Bは必須です');if(ko){koRounds(t);if(!okToRedo(t,m))return;m.edited=Boolean(m.block)||(m.round||1)>1}m.a=a;m.b=b||null;m.bye=!b;if(!b)m.result='a';else m.result=null;if(ko)koSync(t);writeState();openTournament(id)}
+// 途中参加。まだ試合をしていない不戦勝の枠に入れ、空きがなければ、結果がひとつもないときだけ組み直す
+function koAddPlayer(t,name){
+  const first=koRounds(t)[0],fill=m=>{m.b=name;m.bye=false;m.result=null},bye=first.find(m=>m.bye&&!koBreaks(t,m,fill));
+  if(bye)fill(bye);
+  else if(t.matches.some(m=>!m.bye&&m.result))return alert('空いている枠がないため、試合が始まったあとは追加できません');
+  else{
+    const game=first[0]?.game;
+    t.matches=koFirstRound([...first.flatMap(m=>[m.a,m.b]).filter(x=>x!=null),name]);
+    t.matches.forEach(m=>{m.game=game});
+  }
+  t.players.push({name,active:true});
+  koSync(t);writeState();openTournament(t.id);
+}
+function tAddPlayer(id){let t=state.tournaments.find(x=>x.id===id),name=$('#t-new-player')?.value.trim();if(!t||!name)return;if(t.players.length>=40)return alert('最大40人です');if(t.players.some(p=>p.name===name))return alert('同じ名前がいます');if(isKnockout(t))return koAddPlayer(t,name);t.players.push({name,active:true});let played=new Set(t.matches.flatMap(m=>[m.a,m.b]));if(!played.has(name)){let rival=t.players.find(p=>p.name!==name&&p.active)?.name;if(rival)t.matches.push({a:name,b:rival,result:null,bye:false,added:true})}writeState();openTournament(id)}
 function saveTournamentSelection(id,i){let t=state.tournaments.find(x=>x.id===id),p=t?.players[i];if(!t||!p)return;let n=t.format===7?3:1,vals=Array.from({length:n},(_,j)=>$(`#t-select-${i}-${j}`)?.value||'').filter(Boolean);if(vals.length!==n)return alert(`ポケモンを${n}体選択してください`);if(new Set(vals).size!==vals.length)return alert('同じポケモンは重複選択できません');t.selections[p.name]=vals;writeState();openTournament(id)}
-function tLeavePlayer(id,i){let t=state.tournaments.find(x=>x.id===id);if(!t)return;t.players[i].active=false;let name=t.players[i].name;t.matches.forEach(m=>{if(!m.result){if(m.a===name&&m.b)m.result='b';else if(m.b===name)m.result='a'}});writeState();openTournament(id)}
+function tLeavePlayer(id,i){let t=state.tournaments.find(x=>x.id===id);if(!t)return;t.players[i].active=false;let name=t.players[i].name;t.matches.forEach(m=>{if(!m.result){if(m.a===name&&m.b)m.result='b';else if(m.b===name)m.result='a'}});if(isKnockout(t))koSync(t);writeState();openTournament(id)}
 function tiebreak(id){let t=state.tournaments.find(x=>x.id===id);if(!t)return;let stats=t.players.map(p=>{let w=0,played=0;for(let m of t.matches){if(m.bye)continue;if(!m.result||m.result==='forfeit')continue;if(m.a===p.name||m.b===p.name){played++;if((m.a===p.name&&m.result==='a')||(m.b===p.name&&m.result==='b'))w++}}return {name:p.name,w,rate:w/Math.max(1,played)}}).sort((a,b)=>b.rate-a.rate);let tied=stats.filter(x=>x.rate===stats[0]?.rate);if(tied.length<2)return alert('現在、同率の参加者はいません');t.matches.push({a:tied[0].name,b:tied[1].name,result:null,tiebreak:true,bye:false});writeState();openTournament(id)}
-function exportTournamentPNG(id){let t=state.tournaments.find(x=>x.id===id);if(!t)return;let c=document.createElement('canvas');c.width=1200;c.height=900;let x=c.getContext('2d');x.fillStyle='#f3f6fa';x.fillRect(0,0,1200,900);x.fillStyle='#315fa9';x.font='bold 42px sans-serif';x.fillText('Pokémon Champions Casino',50,70);x.fillStyle='#18263a';x.font='bold 32px sans-serif';x.fillText(t.name,50,130);x.font='22px sans-serif';t.matches.slice(0,24).forEach((m,i)=>x.fillText(`${i+1}. ${m.a} ${m.b?'vs '+m.b:'BYE'} : ${m.result||'未実施'}`,60,190+i*28));let url=c.toDataURL('image/png');state.tournamentImageHistory=state.tournamentImageHistory||[];state.tournamentImageHistory.unshift({id:uid(),date:new Date().toISOString(),name:t.name,dataURL:url});state.tournamentImageHistory=state.tournamentImageHistory.slice(0,3);writeState();let a=document.createElement('a');a.download='PCC_tournament.png';a.href=url;a.click()}
+async function exportTournamentPNG(id){let t=state.tournaments.find(x=>x.id===id);if(!t)return;
+  // 表が1つなら画面いっぱいに、負け上がりは折り返して並べ、入りきらない分は画像を縦に伸ばす
+  const shots=isKnockout(t)?koBlocks(t).map(b=>({b,...bracketSvg(t,{text:'#18263a',box:'#ffffff'},b)})):[];
+  let height=900,zoom=1;
+  if(shots.length===1){
+    const s=shots[0];zoom=Math.min(1100/s.width,730/s.height,1.6);
+    s.x=600-s.width*zoom/2;s.y=155+(730-s.height*zoom)/2;
+  }else if(shots.length){
+    zoom=Math.min(1,1100/Math.max(...shots.map(s=>s.width)));
+    let row=[],used=0,y=160;
+    const flush=()=>{let left=600-(used-30)/2;for(const s of row){s.x=left;s.y=y+34;left+=s.width*zoom+30}y+=Math.max(...row.map(s=>s.height))*zoom+64;row=[];used=0};
+    for(const s of shots){if(row.length&&(used+s.width*zoom>1100||row[0]===shots[0]))flush();row.push(s);used+=s.width*zoom+30}
+    flush();height=Math.max(900,Math.ceil(y));
+  }
+  let c=document.createElement('canvas');c.width=1200;c.height=height;let x=c.getContext('2d');x.fillStyle='#f3f6fa';x.fillRect(0,0,1200,height);x.fillStyle='#315fa9';x.font='bold 42px sans-serif';x.fillText('Pokémon Champions Casino',50,70);x.fillStyle='#18263a';x.font='bold 32px sans-serif';x.fillText(t.name,50,130);x.font='22px sans-serif';if(shots.length){for(const s of shots){const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s.svg);try{await img.decode()}catch(e){return alert('トーナメント表の画像を作れませんでした')}if(shots.length>1){x.textAlign='center';x.font='bold 22px sans-serif';x.fillText(s.b.block?koBlockName(s.b):'優勝決定',s.x+s.width*zoom/2,s.y-10);x.textAlign='left'}x.drawImage(img,s.x,s.y,s.width*zoom,s.height*zoom)}}else t.matches.slice(0,24).forEach((m,i)=>x.fillText(`${i+1}. ${m.a} ${m.b?'vs '+m.b:'BYE'} : ${m.result||'未実施'}`,60,190+i*28));let url=c.toDataURL('image/png');state.tournamentImageHistory=state.tournamentImageHistory||[];state.tournamentImageHistory.unshift({id:uid(),date:new Date().toISOString(),name:t.name,dataURL:url});state.tournamentImageHistory=state.tournamentImageHistory.slice(0,3);writeState();let a=document.createElement('a');a.download='PCC_tournament.png';a.href=url;a.click()}
 function showTournamentImage(id){let x=(state.tournamentImageHistory||[]).find(v=>v.id===id);if(!x)return;let w=window.open();if(w)w.document.write(`<title>${esc(x.name)}</title><img alt="大会結果" style="max-width:100%;height:auto" src="${x.dataURL}">`)}
 function searchData(){let kind=$('#data-kind').value,q=$('#data-query').value.trim().toLowerCase(),arr=state[kind]||[],type=$('#data-type')?.value||'*',kana=$('#data-kana')?.value||'*',cat=$('#data-class')?.value||'*',target=$('#data-target')?.value||'*',effect=$('#data-effect')?.value.trim().toLowerCase()||'';let rows=arr.filter(x=>{if(q&&!JSON.stringify(x).toLowerCase().includes(q))return false;if(kind==='moves'){if(kana!=='*'&&!new RegExp('^['+({'あ':'あいうえお','か':'かきくけこがぎぐげご','さ':'さしすせそざじずぜぞ','た':'たちつてとだぢづでど','な':'なにぬねの','は':'はひふへほばびぶべぼぱぴぷぺぽ','ま':'まみむめも','や':'やゆよ','ら':'らりるれろ','わ':'わをん'}[kana])+']').test(x.name))return false;if(type!=='*'&&x.type!==type)return false;if(cat!=='*'&&x.category!==cat)return false;if(target!=='*'&&x.target!==target)return false;if(effect&&!String(x.effect||'').toLowerCase().includes(effect))return false}return true}).slice(0,100);$('#data-results').innerHTML=`<p class="muted small">${rows.length}件表示（最大100件）</p><div class="list">${rows.map(x=>`<div class="list-row"><div><b>${esc(x.name)}</b><small>${esc(x.types?.join('・')||x.type||x.category||x.effect||(x.weightKg?`重さ ${x.weightKg} kg · 順位 ${x.rank}`:''))}</small></div></div>`).join('')||'<div class="empty">該当データなし</div>'}</div>`}
 function csvCell(v){if(Array.isArray(v))v=v.join('・');if(v&&typeof v==='object')v=JSON.stringify(v);return '"'+String(v??'').replace(/"/g,'""')+'"'}

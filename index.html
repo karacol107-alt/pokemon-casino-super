@@ -715,24 +715,39 @@ function auctionStage(auc){
     </section>`;
 }
 
+// 決められた回数が終わったあとの画面。残っているのは、福袋を開けることと結果の保存だけ
+function endPanel(auc,isHost,bags){
+  const r=auc.lastResult;
+  return `<div id="auc-ended">
+      <div class="lot-name">🏁 オークション終了</div>
+      <div class="lot-info">全${Number(auc.offeredCount)||0}回の出品が終わりました。</div>
+      ${r?`<div class="lot-top"><small>最後の結果：${esc(r.pokemon)}</small><b>${r.skipped?'入札なし':`${esc(r.winnerName)} ／ ${Number(r.amount).toLocaleString()} オルカ`}</b></div>`:''}
+    </div>
+    ${bags?`<div class="notice"><b>まだ開けていない福袋があります。</b>${isHost?'福袋を開ける時間に進んでください。':'主催者が進めるまでお待ちください。'}</div>`:'<div class="notice success"><b>おつかれさまでした！</b>それぞれの結果は、下の参加者の欄で確認できます。</div>'}
+    ${isHost?`<div class="host-step"><small>主催者の操作</small><div class="big-actions">
+      ${bags?btn('🎁 福袋を開ける','auc-start-opening','orange'):`${btn('結果をチーム保存（Bへ）','auc-export-teams','green')}${btn('参加者で大会作成（Eへ）','auc-to-tournament','secondary')}`}
+    </div></div>`:''}`;
+}
+
 // 出品が無い間は直前の結果を出したまま止まり、主催者のボタンで進む
 function lotResult(auc,isHost){
-  const r=auc.lastResult,limit=lotLimitReached(auc),max=Number(auc.maxPicks)||0;
+  const r=auc.lastResult,max=Number(auc.maxPicks)||0;
   const full=max>0&&auc.players.every(p=>pickSlots(p)>=max),bags=hasBag(auc);
+  if(isEnded(auc))return endPanel(auc,isHost,bags);
   return `${r?`<div id="auc-result">
       <div class="lot-info">${r.skipped?'見送り':'🎉 落札決定'}</div>
       <div class="lot-name">${esc(r.pokemon)}</div>
       <div class="lot-top"><small>${r.skipped?'結果':'落札者'}</small><b>${r.skipped?'入札なし':`${esc(r.winnerName)} ／ ${Number(r.amount).toLocaleString()} オルカ`}</b></div>
     </div>`:''}
-    ${limit?`<div class="notice"><b>出品は終わりです。</b>決められた出品回数（${lotLimit(auc)}回）に達しました。</div>`:full?'<div class="notice"><b>全員の獲得枠が埋まりました。</b></div>':''}
+    ${full?'<div class="notice"><b>全員の獲得枠が埋まりました。</b></div>':''}
     ${isHost?`<div class="host-step">
       <small>主催者の操作${auc.sellDue?`：${auc.completedCount}回終わりました。売却フェーズの区切りです`:''}</small>
       <div class="big-actions">
         ${auc.sellDue?btn(`💸 売却フェーズへ（${auc.sellDuration}秒）`,'auc-start-selltime','purple'):''}
-        ${bags?btn('🎁 競りを終えて福袋を開ける','auc-start-opening',limit||full?'orange':'secondary'):''}
-        ${limit?'':btn(auc.sellDue?'売却せずに次のポケモンへ':'▶ 次のポケモンへ','auc-next-lot',auc.sellDue||(full&&bags)?'secondary':'orange')}
+        ${bags?btn('🎁 競りを終えて福袋を開ける','auc-start-opening',full?'orange':'secondary'):''}
+        ${btn(auc.sellDue?'売却せずに次のポケモンへ':'▶ 次のポケモンへ','auc-next-lot',auc.sellDue||(full&&bags)?'secondary':'orange')}
       </div>
-    </div>`:limit?'':'<div class="empty">主催者が次へ進めるまでお待ちください。</div>'}`;
+    </div>`:'<div class="empty">主催者が次へ進めるまでお待ちください。</div>'}`;
 }
 
 function openingPanel(auc){
@@ -782,7 +797,8 @@ function hostControls(auc){
   const used=new Set(auc.usedLotNames||[]),candidates=state.pokemon.filter(p=>!used.has(p.name));
   const opt=(value,label,current)=>`<option value="${esc(value)}" ${value===current?'selected':''}>${esc(label)}</option>`;
   const types=['ノーマル','ほのお','みず','でんき','くさ','こおり','かくとう','どく','じめん','ひこう','エスパー','むし','いわ','ゴースト','ドラゴン','あく','はがね','フェアリー'];
-  return `${auc.started&&auc.phase!=='selling'?`<details class="fold" id="fold-lot"><summary>出品を選ぶ（条件・指名・福袋）</summary>
+  const ended=isEnded(auc);
+  return `${auc.started&&auc.phase!=='selling'&&!ended?`<details class="fold" id="fold-lot"><summary>出品を選ぶ（条件・指名・福袋）</summary>
     <div class="grid">
       <div>
         <b>条件を付けてランダムに出品</b>
@@ -800,8 +816,8 @@ function hostControls(auc){
       </div>
     </div>
   </details>`:''}
-  <details class="fold" id="fold-rules"><summary>ルールの変更・保存・終了</summary>
-    <div class="row">
+  <details class="fold" id="fold-rules"><summary>${ended?'保存・終了':'ルールの変更・保存・終了'}</summary>
+    ${ended?'':`<div class="row">
       ${field('出品回数（空欄で自動：人数×6＋30 / 0無制限）',`<input id="auc-live-max-lots" type="number" min="0" max="300" placeholder="自動（いま${autoLots(auc)}回）" value="${auc.maxLotsAuto?'':Number(auc.maxLots)||0}">`)}
       ${field('福袋の登場間隔（何匹ごと / 0なし）',`<input id="auc-live-bag-int" type="number" min="0" max="99" value="${Number(auc.bagInterval)||0}">`)}
     </div>
@@ -809,10 +825,10 @@ function hostControls(auc){
       ${field('売却フェーズ間隔（何匹ごと / 0なし）',`<input id="auc-live-sell-int" type="number" min="0" max="50" value="${Number(auc.sellInterval)||0}">`)}
       ${field('売却フェーズ制限時間（秒）',`<input id="auc-live-sell-dur" type="number" min="5" max="600" step="5" value="${auc.sellDuration??30}">`)}
     </div>
-    ${field('準伝説の開始価格（次の出品から / 0で他と同じ）',`<input id="auc-live-sub-price" type="number" min="0" step="1000" value="${subLegendPrice(auc)}">`)}
+    ${field('準伝説の開始価格（次の出品から / 0で他と同じ）',`<input id="auc-live-sub-price" type="number" min="0" step="1000" value="${subLegendPrice(auc)}">`)}`}
     <div class="actions">
-      ${btn('ルールを反映','auc-update-rules')}
-      ${auc.started&&auc.phase!=='selling'&&!auc.currentAuction&&!auc.sellDue?btn('💸 今すぐ売却フェーズへ','auc-start-selltime','purple'):''}
+      ${ended?'':btn('ルールを反映','auc-update-rules')}
+      ${auc.started&&auc.phase!=='selling'&&!auc.currentAuction&&!auc.sellDue&&!ended?btn('💸 今すぐ売却フェーズへ','auc-start-selltime','purple'):''}
       ${btn('結果をチーム保存（Bへ）','auc-export-teams','green')}
       ${btn('参加者で大会作成（Eへ）','auc-to-tournament','secondary')}
       ${btn('ルームを閉じる','auc-end','danger')}
@@ -852,7 +868,7 @@ function auctionRecords(auc){
 function ePage(){const formats=['チーム総当たり','個人総当たり','ノックアウト','トーナメント','勝ち点制','勝率ランキング','シングル・ダブル混合','3体固定選出','勝利数ポイントレース','敗者交代制','1体中心チーム戦','負け上がりトーナメント'];const defaultPlayers=prefillTournamentPlayers||(state.auction?state.auction.players.map(p=>p.name).join('\n'):'');return `${head('E：大会管理','12種類の形式に対応。対戦表の生成、勝敗入力、途中参加・離脱、順位管理。','MODE E')}${rulesLink}<section class="card"><h3>大会を作成</h3>${field('大会形式',`<select id="t-format">${formats.map((x,i)=>`<option value="${i}">${x}</option>`).join('')}</select>`)}${field('参加者（1行に1人、2〜40人）',`<textarea id="t-players" placeholder="プレイヤーA&#10;プレイヤーB&#10;プレイヤーC&#10;プレイヤーD">${esc(defaultPlayers)}</textarea>`)}<div class="row">${field('シード',`<select id="t-seed"><option value="random">ランダム</option><option value="manual">入力順（手動）</option></select>`)}${field('対戦',`<select id="t-game"><option value="single">シングル</option><option value="double">ダブル</option><option value="mixed">混合</option></select>`)}</div>${btn('大会・対戦表を作成','t-create','purple')}</section>${state.tournamentImageHistory?.length?`<h2 class="section-title">大会結果画像の履歴（直近3件）</h2><div class="list">${state.tournamentImageHistory.map(x=>`<div class="list-row"><div><b>${esc(x.name)}</b><small>${dateLabel(x.date)}</small></div><button class="secondary" data-act="t-image-show" data-id="${x.id}">表示</button></div>`).join('')}</div>`:''}${state.tournaments.length?`<h2 class="section-title">保存中・過去の大会</h2><div class="list">${state.tournaments.map(t=>`<div class="list-row"><div><b>${esc(t.name)}</b><small>${esc(t.formatName)} · ${dateLabel(t.date)} · ${t.players.length}人</small></div><div class="row-actions"><button class="secondary" data-act="t-open" data-id="${t.id}">開く</button><button class="danger" data-act="t-del" data-id="${t.id}">削除</button></div></div>`).join('')}</div>`:'<div class="empty">大会履歴はありません</div>'}<div id="t-detail"></div>`}
 
 function dataPage(){const kinds=[['pokemon','ポケモン'],['moves','技'],['abilities','特性'],['items','道具・きのみ'],['ideas','企画'],['weightData','重さデータ']];const opts=kinds.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('');const stats=kinds.map(x=>`<div class="stat"><b>${(state[x[0]]||[]).length}</b><small>${x[1]}</small></div>`).join('');return `${head('データ管理','CSVを読み込んで、アプリ内の抽選・検索・大会機能に反映します。','DATA CENTER')}<div class="notice">6種類のマスターデータを初期登録済みです。CSVはこの端末のブラウザ内に保存されます。読み込み前に内容を確認し、必ず元CSVとJSONバックアップを保管してください。</div><div class="stat-grid">${stats}</div><div class="grid"><section class="card"><h3>CSVを読み込む</h3><p>1種類ずつ読み込みます。1行目は列名（ヘッダー）にしてください。</p>${field('データの種類',`<select id="csv-import-kind">${opts}</select>`)}<input type="file" id="csv-import-file" accept=".csv,text/csv"><div class="actions">${btn('CSVを確認して読み込む','csv-import','green')}</div><p class="small muted">同じ名前のデータは既存レコードを更新し、新しい名前は追加します。読み込み前に件数と重複数を確認します。</p></section><section class="card"><h3>CSVテンプレート</h3><p>必要な列名を含む空のテンプレートをダウンロードできます。</p>${field('種類',`<select id="csv-template-kind">${opts}</select>`)}${btn('テンプレートをダウンロード','csv-template','secondary')}</section></div><div class="grid"><section class="card"><h3>データ検索・確認</h3>${field('種類',`<select id="data-kind">${opts}</select>`)}${field('キーワード',`<input id="data-query" placeholder="名前・タイプ・効果など">`)}${btn('検索','data-search')}<div id="data-results"></div></section><section class="card"><h3>CSVを書き出す</h3>${field('種類',`<select id="csv-kind">${opts}</select>`)}${btn('CSVをダウンロード','csv-export','secondary')}</section></div><div class="grid"><section class="card"><h3>JSONバックアップ</h3><p>マスターデータ、設定、チーム、履歴、大会の情報をまとめて保存します。</p>${btn('バックアップを保存','backup','green')}</section><section class="card"><h3>JSON復元</h3><p>バックアップの内容で現在のデータを置き換えます。復元前に現在の状態を保存してください。</p><input type="file" id="restore-file" accept=".json,application/json">${btn('バックアップを復元','restore','danger')}</section></div>`}
-function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。出品回数は、空欄なら参加人数×6＋30回になり、その中に準伝説が必ず2体以上出ます（主催者が途中で終えたときや、自分で出品を選んだときを除く）。準伝説は30,000オルカからスタートし（主催者がルールで変更できます）、登場すると「チャンス！」の演出が出ます。ほかのポケモンと福袋は1,000オルカからです。福袋は1匹分の枠で持ち、競りのあと主催者が「福袋を開ける」に進むと、買った人が中から1匹か2匹を選びます。2匹選んでも枠は1匹分のままです。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。「トーナメント」「負け上がりトーナメント」「ノックアウト」では、上下から中央の決勝へ進むトーナメント表が出て、勝ち進んだ線が赤くなります。「トーナメント」と「負け上がりトーナメント」では、1回戦がすべて終わると負けた人同士の表が自動ででき、1位から最下位まで全員の順位が決まります。引き分けは、残っているポケモンの数が多い方の勝ちで、同じ数ならルーレットで決めます。「ノックアウト」では、準決勝で負けた2人が3位決定戦をし、それより前に負けた人は、同じ回戦で負けた人どうしが同じ順位になります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
+function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。出品回数は、空欄なら参加人数×6＋30回になり、その中に準伝説が必ず2体以上出ます（主催者が途中で終えたときや、自分で出品を選んだときを除く）。準伝説は30,000オルカからスタートし（主催者がルールで変更できます）、登場すると「チャンス！」の演出が出ます。ほかのポケモンと福袋は1,000オルカからです。決められた回数の出品が終わると、オークションは自動で終了し、そのあとは追加の出品も売却もできません。福袋は1匹分の枠で持ち、競りのあと主催者が「福袋を開ける」に進むと、買った人が中から1匹か2匹を選びます。2匹選んでも枠は1匹分のままです。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。「トーナメント」「負け上がりトーナメント」「ノックアウト」では、上下から中央の決勝へ進むトーナメント表が出て、勝ち進んだ線が赤くなります。「トーナメント」と「負け上がりトーナメント」では、1回戦がすべて終わると負けた人同士の表が自動ででき、1位から最下位まで全員の順位が決まります。引き分けは、残っているポケモンの数が多い方の勝ちで、同じ数ならルーレットで決めます。「ノックアウト」では、準決勝で負けた2人が3位決定戦をし、それより前に負けた人は、同じ回戦で負けた人どうしが同じ順位になります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
 function downloadTemplate(){const kind=$('#csv-template-kind')?.value||'pokemon';const headers={pokemon:['dex','name','form','types','stats','abilities','height','weight','generation','evolution','classification','normalColor','shinyColor'],moves:['name','type','category','power','accuracy','pp','contact','protect','target','effect'],abilities:['name','effect','pokemon'],items:['name','kind','effect','acquisition'],ideas:['category','name','weight'],weightData:['rank','dex','name','baseStats','weightKg','sourceColumn6']};const csv='\ufeff'+headers[kind].map(csvCell).join(',')+'\r\n';download(csv,`PCC_${kind}_template.csv`,'text/csv;charset=utf-8')}
 function settingsPage(){return `${head('設定','表示・操作・保存の設定。','SETTINGS')}<section class="card"><h3>表示設定</h3>${field('テーマ',`<select id="set-theme"><option value="light" ${state.settings.theme==='light'?'selected':''}>白・ライト</option><option value="dark" ${state.settings.theme==='dark'?'selected':''}>黒・ダーク</option></select>`)}${field('文字サイズ',`<select id="set-font"><option value="13">小さめ</option><option value="15" ${state.settings.fontSize===15?'selected':''}>標準</option><option value="17">大きめ</option><option value="19">特大</option></select>`)}<div class="inline-check"><input type="checkbox" id="set-anim" ${state.settings.animations?'checked':''}><label for="set-anim">抽選演出を有効にする</label></div><div class="inline-check"><input type="checkbox" id="set-skip" ${state.settings.skip?'checked':''}><label for="set-skip">抽選結果をすぐ表示する</label></div>${btn('設定を保存','settings-save')}</section><section class="card"><h3>履歴保持数</h3>${field('企画・ポケモン・道具の履歴',`<select id="set-history"><option value="1" ${(state.settings.historyLimit||5)===1?'selected':''}>1件</option><option value="2" ${(state.settings.historyLimit||5)===2?'selected':''}>2件</option><option value="3" ${(state.settings.historyLimit||5)===3?'selected':''}>3件</option><option value="4" ${(state.settings.historyLimit||5)===4?'selected':''}>4件</option><option value="5" ${(state.settings.historyLimit||5)===5?'selected':''}>5件</option></select>`)}<p>古い履歴から削除します。</p>${btn('履歴保持数を保存','history-limit-save','secondary')}${btn('古い履歴を整理','trim-history','secondary')}</section>`}
 
@@ -1117,7 +1133,16 @@ function okWithoutSubLegend(auc,pool){
 }
 const unusedPokemon=(auc,filter)=>{const used=new Set(auc.usedLotNames||[]);return availablePokemon(filter).filter(p=>!used.has(p.name))};
 
+// 決められた回数の出品が終わったら、オークションは終了。いったん終わったら、人数や回数を変えても再開しない
+function endIfDone(auc){
+  if(auc.ended||!auc.started||auc.currentAuction||!lotLimitReached(auc))return;
+  auc.ended=true;
+  auc.sellDue=false;
+  addJoinLog(auc,'🏁 決められた回数の出品が終わり、オークションが終了しました');
+}
+const isEnded=auc=>Boolean(auc.started&&!auc.currentAuction&&lotLimitReached(auc));
 function lotLimitReached(auc){
+  if(auc.ended)return true;
   const max=lotLimit(auc);
   return max>0&&(Number(auc.offeredCount)||0)>=max;
 }
@@ -1125,6 +1150,7 @@ function lotLimitReached(auc){
 async function enterSellPhase(){
   const auc=state.auction;if(!auc||auc.phase==='selling')return;
   if(auc.currentAuction)return alert('先に、出品中のポケモンの落札を確定してください');
+  if(isEnded(auc))return alert('オークションは終了しました');
   const sec=Math.max(5,Number(auc.sellDuration)||30);
   auc.phase='selling';
   auc.opening=false;
@@ -1141,7 +1167,7 @@ async function startBagOpening(){
   const auc=state.auction;if(!auc||auc.phase==='selling')return;
   if(auc.currentAuction)return alert('先に、出品中のポケモンの落札を確定してください');
   if(!hasBag(auc))return alert('まだ開けていない福袋はありません');
-  if(!confirm('福袋を開ける時間を始めますか？\n福袋を買った人が、中から1匹か2匹を選びます。全員の競りが終わってから始めてください。'))return;
+  if(!confirm(`福袋を開ける時間を始めますか？\n福袋を買った人が、中から1匹か2匹を選びます。${isEnded(auc)?'':'全員の競りが終わってから始めてください。'}`))return;
   auc.phase='selling';
   auc.opening=true;
   auc.sellPhaseId=uid();
@@ -1172,7 +1198,7 @@ async function finishSellPhase(){
 }
 
 async function updateAuctionRules(){
-  const auc=state.auction;if(!auc)return;
+  const auc=state.auction;if(!auc||isEnded(auc))return;
   const num=(id,min)=>Math.max(min,Number($(id)?.value)||0);
   auc.maxLots=num('#auc-live-max-lots',0);
   auc.maxLotsAuto=!($('#auc-live-max-lots')?.value||'').trim();
@@ -1180,6 +1206,7 @@ async function updateAuctionRules(){
   auc.sellDuration=num('#auc-live-sell-dur',5);
   auc.bagInterval=num('#auc-live-bag-int',0);
   auc.subLegendPrice=roundPrice($('#auc-live-sub-price')?.value);
+  endIfDone(auc);
   dirtyInputs.clear();
   await syncAuctionAfterChange();
   if(!onlineRoom.error)alert('進行ルール（出品回数・売却間隔・売却時間・福袋間隔・準伝説の開始価格）を反映しました');
@@ -1325,6 +1352,7 @@ async function aucKickPlayer(playerUid){
   auc.balances.splice(i,1);
   if(isOnlineRoom())auc.blocked={...auc.blocked,[playerUid]:Number.MAX_SAFE_INTEGER};
   addJoinLog(auc,`${target.name} が退出しました`);
+  endIfDone(auc);
   await syncAuctionAfterChange();
 }
 
@@ -1455,6 +1483,7 @@ function settleLot(auc,lot,top){
   auc.currentAuction=null;
   const every=Number(auc.sellInterval)||0;
   auc.sellDue=every>0&&auc.completedCount%every===0;
+  endIfDone(auc);
   draftBidInput={lotId:null,value:'',dirty:false};
 }
 

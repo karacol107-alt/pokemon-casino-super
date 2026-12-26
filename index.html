@@ -914,7 +914,7 @@ function auctionRecords(auc){
 function ePage(){const formats=['チーム総当たり','個人総当たり','ノックアウト','トーナメント','勝ち点制','勝率ランキング','シングル・ダブル混合','3体固定選出','勝利数ポイントレース','敗者交代制','1体中心チーム戦','負け上がりトーナメント'];const defaultPlayers=prefillTournamentPlayers||(state.auction?state.auction.players.map(p=>p.name).join('\n'):'');return `${head('E：大会管理','12種類の形式に対応。対戦表の生成、勝敗入力、途中参加・離脱、順位管理。','MODE E')}${rulesLink}<section class="card"><h3>大会を作成</h3>${field('大会形式',`<select id="t-format">${formats.map((x,i)=>`<option value="${i}">${x}</option>`).join('')}</select>`)}${field('参加者（1行に1人、2〜40人）',`<textarea id="t-players" placeholder="プレイヤーA&#10;プレイヤーB&#10;プレイヤーC&#10;プレイヤーD">${esc(defaultPlayers)}</textarea>`)}<div class="row">${field('シード',`<select id="t-seed"><option value="random">ランダム</option><option value="manual">入力順（手動）</option></select>`)}${field('対戦',`<select id="t-game"><option value="single">シングル</option><option value="double">ダブル</option><option value="mixed">混合</option></select>`)}</div>${btn('大会・対戦表を作成','t-create','purple')}</section>${state.tournamentImageHistory?.length?`<h2 class="section-title">大会結果画像の履歴（直近3件）</h2><div class="list">${state.tournamentImageHistory.map(x=>`<div class="list-row"><div><b>${esc(x.name)}</b><small>${dateLabel(x.date)}</small></div><button class="secondary" data-act="t-image-show" data-id="${x.id}">表示</button></div>`).join('')}</div>`:''}${state.tournaments.length?`<h2 class="section-title">保存中・過去の大会</h2><div class="list">${state.tournaments.map(t=>`<div class="list-row"><div><b>${esc(t.name)}</b><small>${esc(t.formatName)} · ${dateLabel(t.date)} · ${t.players.length}人</small></div><div class="row-actions"><button class="secondary" data-act="t-open" data-id="${t.id}">開く</button><button class="danger" data-act="t-del" data-id="${t.id}">削除</button></div></div>`).join('')}</div>`:'<div class="empty">大会履歴はありません</div>'}<div id="t-detail"></div>`}
 
 function dataPage(){const kinds=[['pokemon','ポケモン'],['moves','技'],['abilities','特性'],['items','道具・きのみ'],['ideas','企画'],['weightData','重さデータ']];const opts=kinds.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('');const stats=kinds.map(x=>`<div class="stat"><b>${(state[x[0]]||[]).length}</b><small>${x[1]}</small></div>`).join('');return `${head('データ管理','CSVを読み込んで、アプリ内の抽選・検索・大会機能に反映します。','DATA CENTER')}<div class="notice">6種類のマスターデータを初期登録済みです。CSVはこの端末のブラウザ内に保存されます。読み込み前に内容を確認し、必ず元CSVとJSONバックアップを保管してください。</div><div class="stat-grid">${stats}</div><div class="grid"><section class="card"><h3>CSVを読み込む</h3><p>1種類ずつ読み込みます。1行目は列名（ヘッダー）にしてください。</p>${field('データの種類',`<select id="csv-import-kind">${opts}</select>`)}<input type="file" id="csv-import-file" accept=".csv,text/csv"><div class="actions">${btn('CSVを確認して読み込む','csv-import','green')}</div><p class="small muted">同じ名前のデータは既存レコードを更新し、新しい名前は追加します。読み込み前に件数と重複数を確認します。</p></section><section class="card"><h3>CSVテンプレート</h3><p>必要な列名を含む空のテンプレートをダウンロードできます。</p>${field('種類',`<select id="csv-template-kind">${opts}</select>`)}${btn('テンプレートをダウンロード','csv-template','secondary')}</section></div><div class="grid"><section class="card"><h3>データ検索・確認</h3>${field('種類',`<select id="data-kind">${opts}</select>`)}${field('キーワード',`<input id="data-query" placeholder="名前・タイプ・効果など">`)}${btn('検索','data-search')}<div id="data-results"></div></section><section class="card"><h3>CSVを書き出す</h3>${field('種類',`<select id="csv-kind">${opts}</select>`)}${btn('CSVをダウンロード','csv-export','secondary')}</section></div><div class="grid"><section class="card"><h3>JSONバックアップ</h3><p>マスターデータ、設定、チーム、履歴、大会の情報をまとめて保存します。</p>${btn('バックアップを保存','backup','green')}</section><section class="card"><h3>JSON復元</h3><p>バックアップの内容で現在のデータを置き換えます。復元前に現在の状態を保存してください。</p><input type="file" id="restore-file" accept=".json,application/json">${btn('バックアップを復元','restore','danger')}</section></div>`}
-function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。出品回数は、空欄なら参加人数×6＋30回になり、その中に準伝説が必ず2体以上出ます（主催者が途中で終えたときや、自分で出品を選んだときを除く）。準伝説は30,000オルカからスタートし（主催者がルールで変更できます）、登場すると「チャンス！」の演出が出ます。ほかのポケモンと福袋は1,000オルカからです。決められた回数の出品が終わると、オークションは自動で終了し、そのあとは追加の出品も売却もできません。福袋は1匹分の枠で持ち、競りのあと主催者が「福袋を開ける」に進むと、買った人が中から1匹か2匹を選びます。2匹選んでも枠は1匹分のままです。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。「トーナメント」「負け上がりトーナメント」「ノックアウト」では、上下から中央の決勝へ進むトーナメント表が出て、勝ち進んだ線が赤くなります。「トーナメント」と「負け上がりトーナメント」では、1回戦がすべて終わると負けた人同士の表が自動ででき、1位から最下位まで全員の順位が決まります。引き分けは、残っているポケモンの数が多い方の勝ちで、同じ数ならルーレットで決めます。「ノックアウト」では、準決勝で負けた2人が3位決定戦をし、それより前に負けた人は、同じ回戦で負けた人どうしが同じ順位になります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
+function helpPage(){const sections=[['基本操作','ホームから各機能へ移動します。入力内容や結果は端末内に自動保存されます。'],['A：企画ルーレット','登録済み企画をカテゴリーや重みに応じて抽選します。'],['B：ポケモン・道具抽選','登録済みポケモンや道具から重複を避けて抽選します。'],['C：ドラフト','スネークはラウンドごとに指名順を反転、固定順は順番を維持、ランダム順はラウンドごとに順番を抽選します。'],['D：オークション','時間が来ると入札だけが自動で締め切られます。落札の確定、次のポケモンの出品、売却フェーズの開始と終了は主催者が行います。出品回数は、空欄なら参加人数×6＋30回になり、その中に準伝説が必ず2体以上、きずなへんげのゲッコウガが必ず1回出ます（主催者が途中で終えたときや、自分で出品を選んだときを除く）。準伝説は30,000オルカからスタートし（主催者がルールで変更できます）、登場すると「チャンス！」の演出が出ます。ほかのポケモンと福袋は1,000オルカからです。決められた回数の出品が終わると、オークションは自動で終了し、そのあとは追加の出品も売却もできません。福袋は1匹分の枠で持ち、競りのあと主催者が「福袋を開ける」に進むと、買った人が中から1匹か2匹を選びます。2匹選んでも枠は1匹分のままです。オンラインルームでは、入札と売却は本人だけができます。'],['E：大会管理','大会形式を選び、参加者を登録して対戦表を作ります。「トーナメント」「負け上がりトーナメント」「ノックアウト」では、上下から中央の決勝へ進むトーナメント表が出て、勝ち進んだ線が赤くなります。「トーナメント」と「負け上がりトーナメント」では、1回戦がすべて終わると負けた人同士の表が自動ででき、1位から最下位まで全員の順位が決まります。引き分けは、残っているポケモンの数が多い方の勝ちで、同じ数ならルーレットで決めます。「ノックアウト」では、準決勝で負けた2人が3位決定戦をし、それより前に負けた人は、同じ回戦で負けた人どうしが同じ順位になります。オークションの参加者をそのまま引き継ぐこともできます。']];return `${head('ヘルプ・用語説明','機能の意味や操作方法をいつでも確認できます。','HELP & GUIDE')}<div class="help-list">${sections.map(([t,d])=>`<details class="card help-item" open><summary>${esc(t)}</summary><p>${esc(d)}</p></details>`).join('')}</div>`}
 function downloadTemplate(){const kind=$('#csv-template-kind')?.value||'pokemon';const headers={pokemon:['dex','name','form','types','stats','abilities','height','weight','generation','evolution','classification','normalColor','shinyColor'],moves:['name','type','category','power','accuracy','pp','contact','protect','target','effect'],abilities:['name','effect','pokemon'],items:['name','kind','effect','acquisition'],ideas:['category','name','weight'],weightData:['rank','dex','name','baseStats','weightKg','sourceColumn6']};const csv='\ufeff'+headers[kind].map(csvCell).join(',')+'\r\n';download(csv,`PCC_${kind}_template.csv`,'text/csv;charset=utf-8')}
 function settingsPage(){return `${head('設定','表示・操作・保存の設定。','SETTINGS')}<section class="card"><h3>表示設定</h3>${field('テーマ',`<select id="set-theme"><option value="light" ${state.settings.theme==='light'?'selected':''}>白・ライト</option><option value="dark" ${state.settings.theme==='dark'?'selected':''}>黒・ダーク</option></select>`)}${field('文字サイズ',`<select id="set-font"><option value="13">小さめ</option><option value="15" ${state.settings.fontSize===15?'selected':''}>標準</option><option value="17">大きめ</option><option value="19">特大</option></select>`)}<div class="inline-check"><input type="checkbox" id="set-anim" ${state.settings.animations?'checked':''}><label for="set-anim">抽選演出を有効にする</label></div><div class="inline-check"><input type="checkbox" id="set-skip" ${state.settings.skip?'checked':''}><label for="set-skip">抽選結果をすぐ表示する</label></div>${btn('設定を保存','settings-save')}</section><section class="card"><h3>履歴保持数</h3>${field('企画・ポケモン・道具の履歴',`<select id="set-history"><option value="1" ${(state.settings.historyLimit||5)===1?'selected':''}>1件</option><option value="2" ${(state.settings.historyLimit||5)===2?'selected':''}>2件</option><option value="3" ${(state.settings.historyLimit||5)===3?'selected':''}>3件</option><option value="4" ${(state.settings.historyLimit||5)===4?'selected':''}>4件</option><option value="5" ${(state.settings.historyLimit||5)===5?'selected':''}>5件</option></select>`)}<p>古い履歴から削除します。</p>${btn('履歴保持数を保存','history-limit-save','secondary')}${btn('古い履歴を整理','trim-history','secondary')}</section>`}
 
@@ -1158,12 +1158,20 @@ const SUB_LEGEND_PRICE=30000;
 const roundPrice=v=>Math.ceil(Math.max(0,Number(v)||0)/1000)*1000;
 const subLegendPrice=auc=>roundPrice(auc.subLegendPrice??SUB_LEGEND_PRICE);
 const offeredSubLegends=auc=>new Set((auc.auctionHistory||[]).filter(x=>!x.sold&&SUB_LEGENDS.has(Number(x.dex))).map(x=>Number(x.dex)));
-// 次の1回を準伝説にする確率。残り回数で割って全体に散らし、足りないまま残りわずかになると必ず1になる。
-// 福袋になる予定の回は、準伝説を出せる回として数えない
-function subLegendChance(auc){
-  const need=SUB_LEGEND_MIN-offeredSubLegends(auc).size;
+const subLegendNeed=auc=>Math.max(0,SUB_LEGEND_MIN-offeredSubLegends(auc).size);
+// 必ず1回出すポケモン。準伝説には数えない
+const isBond=p=>p.form==='きずなへんげ';
+const newBonds=(auc,pool)=>pool.filter(p=>isBond(p)&&!(auc.usedLotNames||[]).includes(p.name));
+const bondNeed=auc=>state.pokemon.some(isBond)&&!state.pokemon.some(p=>isBond(p)&&(auc.usedLotNames||[]).includes(p.name))?1:0;
+// 必ず出すと決めたポケモンのうち、まだ出ていない数と、残りの出品回数
+const mustNeed=auc=>subLegendNeed(auc)+bondNeed(auc);
+const lotsLeft=auc=>(lotLimit(auc)||autoLots(auc))-(Number(auc.offeredCount)||0);
+// 次の1回を、必ず出すポケモンにする確率。残り回数で割って全体に散らし、足りないまま残りわずかになると必ず1になる。
+// 福袋になる予定の回は、出せる回として数えない
+function mustChance(auc){
+  const need=mustNeed(auc);
   if(need<=0)return 0;
-  const left=(lotLimit(auc)||autoLots(auc))-(Number(auc.offeredCount)||0);
+  const left=lotsLeft(auc);
   const next=(Number(auc.completedCount)||0)+1,every=Number(auc.bagInterval)||0;
   let normal=left;
   for(let k=1;every>0&&k<left;k++)if((next+k)%every===0)normal--;
@@ -1173,9 +1181,17 @@ function newSubLegends(auc,pool){
   const done=offeredSubLegends(auc);
   return pool.filter(p=>SUB_LEGENDS.has(Number(p.dex))&&!done.has(Number(p.dex)));
 }
-// 主催者が自分で出品を選ぶとき、準伝説がそろわなくなるなら確かめる
-function okWithoutSubLegend(auc,pool){
-  return subLegendChance(auc)<1||newSubLegends(auc,pool).length>0||confirm(`残りの出品回数が少ないため、このまま出品すると準伝説が${SUB_LEGEND_MIN}体そろいません。続けますか？`);
+// 必ず出すポケモンの候補。準伝説ときずなへんげのどちらを出すかは、足りない数に合わせて選ぶ
+function mustPool(auc,subPool,bondPool){
+  const subs=subLegendNeed(auc)?newSubLegends(auc,subPool):[],bonds=bondNeed(auc)?newBonds(auc,bondPool):[];
+  if(!subs.length||!bonds.length)return subs.length?subs:bonds;
+  return Math.random()*mustNeed(auc)<bondNeed(auc)?bonds:subs;
+}
+// 主催者が自分で出品を選ぶとき、必ず出すポケモンがそろわなくなるなら確かめる
+function okWithoutMust(auc,pool){
+  if(mustChance(auc)<1||mustPool(auc,pool,pool).length)return true;
+  const names=[subLegendNeed(auc)?`準伝説${SUB_LEGEND_MIN}体`:'',bondNeed(auc)?'きずなへんげのゲッコウガ':''].filter(Boolean).join('と');
+  return confirm(`残りの出品回数が少ないため、このまま出品すると${names}がそろいません。続けますか？`);
 }
 const unusedPokemon=(auc,filter)=>{const used=new Set(auc.usedLotNames||[]);return availablePokemon(filter).filter(p=>!used.has(p.name))};
 
@@ -1264,7 +1280,7 @@ async function forceBagLot(){
   if(lotLimitReached(state.auction))return alert(`出品回数の上限（${lotLimit(state.auction)}回）に達しています`);
   if(state.auction.currentAuction&&!confirm('現在出品中のポケモンを破棄して、福袋を出品しますか？'))return;
   const auc=state.auction;
-  if(!okWithoutSubLegend(auc,[]))return;
+  if(!okWithoutMust(auc,[]))return;
   auc.offeredCount=(Number(auc.offeredCount)||0)+1;
   openLot(auc,buildBagLot(auc));
   await syncAuctionAfterChange();
@@ -1293,18 +1309,19 @@ function makeNextLot(auc,filter,label,chosen=false){
   if(lotLimitReached(auc))return null;
   const nextNum=(Number(auc.completedCount)||0)+1;
   const bagInterval=Number(auc.bagInterval)||0;
-  if(bagInterval>0&&nextNum%bagInterval===0&&(auc.bagPool||[]).length>0){
+  // 残りの回数がぎりぎりのときは、福袋より必ず出すポケモンを先にする
+  if(bagInterval>0&&nextNum%bagInterval===0&&(auc.bagPool||[]).length>0&&(chosen||lotsLeft(auc)>mustNeed(auc))){
     auc.offeredCount=(Number(auc.offeredCount)||0)+1;
     return buildBagLot(auc);
   }
   let pool=unusedPokemon(auc,filter);
-  const chance=subLegendChance(auc);
+  const chance=mustChance(auc);
   const last=chance>=1||(chance>0&&!pool.length); // 残り回数か、条件に合う候補が尽きる
   if(last||Math.random()<chance){
-    let subs=newSubLegends(auc,pool);
-    // 引き継いだ条件に合う準伝説がいなくても、最後の機会なら条件より優先して出す
-    if(!subs.length&&last&&!chosen)subs=newSubLegends(auc,unusedPokemon(auc,{mega:filter?.mega}));
-    if(subs.length)pool=subs;
+    let must=mustPool(auc,pool,pool);
+    // 引き継いだ条件に合うものがいなくても、最後の機会なら条件より優先して出す
+    if(!must.length&&last&&!chosen)must=mustPool(auc,unusedPokemon(auc,{mega:filter?.mega}),unusedPokemon(auc,{}));
+    if(must.length)pool=must;
   }
   if(!pool.length)return null;
   return offerPokemon(auc,rand(pool),label);
@@ -1425,7 +1442,7 @@ async function aucDrawRandom(){
   if(state.auction.currentAuction&&!confirm('現在出品中のポケモンを破棄して、新しい条件で抽選しますか？'))return;
   const auc=state.auction;
   const label=`条件ランダム（${filter.mega==='exclude'?'メガ除外':filter.mega==='only'?'メガのみ':'全種'}${filter.type!=='*'?'・'+filter.type:''}${filter.maxBst>0?'・種族値'+filter.maxBst+'以下':''}）`;
-  if(!okWithoutSubLegend(auc,unusedPokemon(auc,filter)))return;
+  if(!okWithoutMust(auc,unusedPokemon(auc,filter)))return;
   const lot=makeNextLot(auc,filter,label,true);
   if(!lot)return alert('条件に一致する未出品のポケモンが残っていません');
   auc.filter=filter;
@@ -1441,7 +1458,7 @@ async function aucManualLot(){
   if(state.auction.usedLotNames.includes(p.name))return alert('このポケモンは一度出品済みのため再出品できません');
   if(state.auction.currentAuction&&!confirm('現在出品中のポケモンを破棄して、選択したポケモンを出品しますか？'))return;
   const auc=state.auction;
-  if(!okWithoutSubLegend(auc,[p]))return;
+  if(!okWithoutMust(auc,[p]))return;
   openLot(auc,offerPokemon(auc,p,'主催者手動出品'));
   await syncAuctionAfterChange();
 }

@@ -602,7 +602,7 @@ function roomPage(auc){
 
 function auctionLobby(auc){
   const isOnline=isOnlineRoom(),isHost=!isGuestRoom();
-  const rules=[auc.budgetEnabled?`予算 ${auc.budgetStart.toLocaleString()} オルカ`:'予算 無制限',auc.timerDuration?`入札 ${auc.timerDuration}秒`:'入札時間 制限なし',lotLimit(auc)?`出品 ${lotLimit(auc)}回${auc.maxLotsAuto?'（人数×6＋30）':''}`:'出品 無制限',`準伝説 ${SUB_LEGEND_MIN}体以上`,auc.maxPicks?`獲得 ${auc.maxPicks}体まで`:'獲得数 無制限',auc.sellInterval?`${auc.sellInterval}回ごとに売却`:'売却は主催者が決定'];
+  const rules=[auc.budgetEnabled?`予算 ${auc.budgetStart.toLocaleString()} オルカ`:'予算 無制限',auc.timerDuration?`入札 ${auc.timerDuration}秒`:'入札時間 制限なし',auc.maxPicks?`獲得 ${auc.maxPicks}体まで`:'獲得数 無制限',auc.sellInterval?`${auc.sellInterval}回ごとに売却`:'売却は主催者が決定'];
   return `<section class="card" id="auc-lobby">
     <h2>⏳ 待機室</h2>
     ${isOnline&&isHost?`<div class="lobby-code">${esc(onlineRoom.code)}</div>

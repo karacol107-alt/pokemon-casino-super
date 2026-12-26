@@ -60,6 +60,30 @@ body.dark{color-scheme:dark;--bg:#08090b;--panel:#121418;--panel2:#1c2026;--text
 .plain .chance-name small{color:#fff}
 .plain .chance-sil{background:radial-gradient(closest-side,#fff 0,var(--tone) 72%,transparent);animation-duration:.4s;animation-delay:.05s}
 .plain .chance-show .chance-name{animation-duration:.3s;animation-delay:.75s}
+.top{background:#22040a;animation-delay:2.05s}
+.top::before{background:repeating-conic-gradient(#ffcf5a55 0 6deg,transparent 6deg 12deg,#ff2d4a55 12deg 18deg,transparent 18deg 24deg)}
+.top::after{background:radial-gradient(circle,transparent 20%,#22040a 78%)}
+.top>div{text-shadow:0 3px 0 #6b0014,0 0 26px #ff2d4a}
+.top .chance-sil{background:radial-gradient(closest-side,#fff 0,#ffe08a 38%,#ff3b55 74%,transparent);animation-duration:.5s;animation-delay:.05s}
+.top .chance-show .chance-name{animation-duration:.35s;animation-delay:.75s}
+.chance>.top-intro{inset:0;z-index:3;padding:0;display:grid;place-content:center;justify-items:center;overflow:hidden;background:radial-gradient(circle,#8a0f22 0,#3a0610 48%,#120103);text-shadow:0 .04em 0 #6b0014,0 0 .3em #ff2d4a;animation:chance-out .22s 1.28s forwards}
+.top-intro::before{content:"";position:absolute;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax;background:repeating-conic-gradient(#ffcf5a3d 0 5deg,transparent 5deg 15deg);animation:chance-spin 5s linear infinite}
+.top-intro>*{position:relative}
+.top-crown{width:min(30vw,22vh);fill:#ffd65a;stroke:#8a4b00;stroke-width:3;stroke-linejoin:round;filter:drop-shadow(0 0 14px #ffb300);animation:top-crown .45s cubic-bezier(.2,1.5,.4,1) both}
+.top-crown circle{fill:#ff3b55;stroke:none}
+.top-title{font-size:clamp(20px,min(6.4vw,7vh),44px);font-weight:900;color:#ffe9b0;letter-spacing:.06em}
+.top-rank{display:flex;align-items:center;font-size:min(30vw,30vh);font-weight:900;line-height:1.15;color:#ffe27a;animation:top-slam .45s .82s both}
+.top-rank small{font-size:.38em}
+.top-reel{height:1.15em;min-width:1.25em;overflow:hidden}
+.top-reel>div{animation:top-reel .82s cubic-bezier(.15,.75,.25,1) both}
+.top-reel b{display:block;height:1.15em}
+.top-intro>.top-spark{position:absolute;left:50%;top:50%;width:1.5vmin;height:7vmin;border-radius:9px;background:linear-gradient(#fff,#ffcf5a);opacity:0;animation:top-spark .6s .84s ease-out}
+@keyframes top-crown{from{transform:translateY(-60vh) rotate(-25deg)}to{transform:none}}
+@keyframes top-reel{to{transform:translateY(calc(var(--n)*-1.15em))}}
+@keyframes top-slam{0%{transform:none}30%{transform:scale(1.35);color:#fff}100%{transform:scale(1.08)}}
+@keyframes top-spark{0%{transform:rotate(var(--a)) translateY(-14vmin);opacity:1}100%{transform:rotate(var(--a)) translateY(-62vmax);opacity:0}}
+.top-badge{color:#ffe27a!important}
+@media (max-height:480px){.ranked .chance-sil{height:36vh}}
 .bond{background:#021230}
 .bond::before{background:repeating-conic-gradient(#2fb4ff4d 0 8deg,transparent 8deg 15deg,#1c5dff4d 15deg 23deg,transparent 23deg 30deg,#ff4a5a33 30deg 34deg,transparent 34deg 45deg)}
 .bond::after{background:radial-gradient(circle,transparent 20%,#021230 78%)}
@@ -732,12 +756,12 @@ function readyAudio(){
   }catch(e){}
 }
 for(const type of ['pointerup','touchend','click','keydown'])document.addEventListener(type,readyAudio,{capture:true,passive:true});
-function playFx(kind,burst,name){
+function playFx(kind,burst,name,wait=0){
   if(state.settings.sound===false||audioCtx?.state!=='running')return;
   try{
     fxOut?.gain.setTargetAtTime(0,audioCtx.currentTime,.03); // 前の演出の音が残っていたら止める
     fxOut=audioCtx.createGain();fxOut.connect(audioCtx.destination);
-    fxSound(audioCtx,fxOut,kind,audioCtx.currentTime+.02,burst,name);
+    fxSound(audioCtx,fxOut,kind,audioCtx.currentTime+.02+wait,burst,name);
   }catch(e){}
 }
 // burst は影が出る時刻、name は名前が出る時刻（演出の始まりからの秒数）
@@ -796,21 +820,26 @@ function loadPlainSils(){
 }
 const TYPE_TONE={ノーマル:'#b9b6a6',ほのお:'#ff8a3d',みず:'#4aa8ff',でんき:'#ffd83d',くさ:'#5fd068',こおり:'#8fe6f0',かくとう:'#e0564a',どく:'#b968d9',じめん:'#d8a85a',ひこう:'#9db8ff',エスパー:'#ff6fa3',むし:'#a9cc3a',いわ:'#c4ad68',ゴースト:'#8a72d1',ドラゴン:'#6f7bff',あく:'#8d7f86',はがね:'#a9bccb',フェアリー:'#ff9fd8'};
 let chanceLot=null;
+// 使用率上位20位の演出。王冠が落ちてきて、順位の数字が回って止まる
+function topIntro(rank){
+  const turns=12;
+  return `<div class="top-intro"><svg class="top-crown" viewBox="0 0 100 74"><path d="M8 20L28 40L50 8L72 40L92 20L84 66H16Z"/><circle cx="50" cy="52" r="6"/><circle cx="30" cy="54" r="4"/><circle cx="70" cy="54" r="4"/></svg><div class="top-title">使用率 TOP20</div><div class="top-rank"><small>第</small><div class="top-reel"><div style="--n:${turns}">${Array.from({length:turns+1},(_,n)=>`<b>${rank+turns-n}</b>`).join('')}</div></div><small>位</small></div>${Array.from({length:20},(_,n)=>`<i class="top-spark" style="--a:${n*18}deg"></i>`).join('')}</div>`;
+}
 function showChance(lot){
   if(!lot||lot.id===chanceLot||lot.isBag)return;
   // 「メガニウム」のような名前もあるので、名前ではなくデータの区分で見分ける
   const poke=state.pokemon.find(p=>p.name===lot.pokemon),form=poke?.form;
   const sub=SUB_LEGENDS.has(Number(lot.dex)),mega=form==='メガ',bond=form==='きずなへんげ';
-  const sil=SILHOUETTES[lot.pokemon]||plainSils?.[lot.pokemon],plain=!sub&&!mega&&!bond;
+  const sil=SILHOUETTES[lot.pokemon]||plainSils?.[lot.pokemon],rank=topRank(lot.dex),plain=!sub&&!mega&&!bond,top=plain&&rank>0;
   chanceLot=lot.id;
-  if(plain&&!sil)return;
+  if(plain&&!sil&&!top)return;
   // 途中で入室したり開き直したりしたときは出さない
   if(srvNow()-new Date(lot.openedAt).getTime()>8000)return;
   if(!state.settings.animations||state.settings.skip||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
   document.querySelector('.chance')?.remove();
   const el=document.createElement('div');
-  el.className=plain?'chance plain':'chance'+(mega?' mega':bond?' bond':'')+(!sub?' mega-only':mega?' mega-sub':'');el.setAttribute('aria-hidden','true');
-  if(plain)el.style.setProperty('--tone',TYPE_TONE[poke?.types?.[0]]||'#8fa3bf');
+  el.className=top?'chance top':plain?'chance plain':'chance'+(mega?' mega':bond?' bond':'')+(!sub?' mega-only':mega?' mega-sub':'');el.setAttribute('aria-hidden','true');
+  if(plain&&!top)el.style.setProperty('--tone',TYPE_TONE[poke?.types?.[0]]||'#8fa3bf');
   const shape=sil?`<div class="chance-sil"><img alt="" src="data:image/webp;base64,${sil}"></div>`:'';
   const ring=mega||bond?'<div class="mega-ring"></div>':'';
   // メガシンカのマーク。公式のものではなく、このアプリのために描いたもの
@@ -819,13 +848,21 @@ function showChance(lot){
   const badge=mega?`<span class="mega-mark">${mark}</span>`:'★';
   // 「（アローラ）」のような姿の名前は、名前の下に小さく出す
   const [,base,note='']=lot.pokemon.match(/^(.+?)(（.*）)?$/)||[,lot.pokemon];
-  el.innerHTML=plain?`<div class="chance-show">${shape}<div class="chance-name"><b>${esc(base)}</b>${note?`<small>${esc(note)}</small>`:''}</div></div>`
-    :sub?orb+ring+`<div class="chance-call">チャンス！</div><div class="chance-show">${shape}<div class="chance-name"><small>${badge} 準伝説 ${mega?'メガシンカ':'登場'} ${badge}</small><b>${esc(lot.pokemon)}</b><small>${startPriceOf(lot).toLocaleString()} オルカからスタート</small></div></div>`
+  const rankBadge=rank?`<small class="top-badge">👑 使用率 第${rank}位</small>`:'';
+  el.innerHTML=plain?`<div class="chance-show">${shape}<div class="chance-name">${rankBadge}<b>${esc(base)}</b>${note?`<small>${esc(note)}</small>`:''}</div></div>`
+    :sub?orb+ring+`<div class="chance-call">チャンス！</div><div class="chance-show">${shape}<div class="chance-name">${rankBadge}<small>${badge} 準伝説 ${mega?'メガシンカ':'登場'} ${badge}</small><b>${esc(lot.pokemon)}</b><small>${startPriceOf(lot).toLocaleString()} オルカからスタート</small></div></div>`
     :bond?`<div class="bond-star"><svg viewBox="-50 -50 100 100">${[0,90,180,270].map(a=>`<path transform="rotate(${a})" d="M0 -48C15 -30 15 -15 9 -9L-9 -9C-9 -22 -8 -36 0 -48Z"/>`).join('')}<circle r="13"/><circle class="core" r="6"/></svg></div>${ring}${Array.from({length:18},(_,n)=>`<div class="bond-drop" style="--a:${n*20+n%3*5}deg;--d:${30+n*7%5*7}vmax;--s:${2+n%3}vmin"></div>`).join('')}<div class="chance-show">${shape}<div class="chance-name"><small>きずなへんげ！</small><b>${esc(lot.pokemon.replace(/（.*）$/,''))}</b></div></div>`
-    :`${orb}${ring}<div class="chance-show">${shape}<div class="chance-name"><small>メガシンカ！</small><b>${esc(lot.pokemon)}</b></div></div>`;
+    :`${orb}${ring}<div class="chance-show">${shape}<div class="chance-name">${rankBadge}<small>メガシンカ！</small><b>${esc(lot.pokemon)}</b></div></div>`;
   document.body.append(el);
-  setTimeout(()=>el.remove(),plain?2150:bond?4600:!sub?3500:mega?4950:4050);
-  if(mega||bond)playFx(bond?'bond':'mega',bond?2:sub?1.95:.95,bond?2.7:sub?2.6:1.6);
+  // 使用率上位は、先に順位の演出を出し、そのぶん続きの演出を遅らせる
+  const wait=rank&&el.getAnimations?1.5:0;
+  if(wait){
+    el.classList.add('ranked');
+    for(const a of el.getAnimations({subtree:true}))a.effect.updateTiming({delay:a.effect.getTiming().delay+wait*1000});
+    el.insertAdjacentHTML('beforeend',topIntro(rank));
+  }
+  setTimeout(()=>el.remove(),wait*1000+(top?2450:plain?2150:bond?4600:!sub?3500:mega?4950:4050));
+  if(mega||bond)playFx(bond?'bond':'mega',bond?2:sub?1.95:.95,bond?2.7:sub?2.6:1.6,wait);
 }
 
 function auctionStage(auc){
@@ -1289,6 +1326,7 @@ const TOP_USAGE=new Set([730,445,768,485,373,1018,908,149,381,450,812,778,823,44
 // 使用率上位のうち、採用率1位の持ち物がメガストーンのポケモンと、そのメガシンカの姿（同じ時点のデータ）。
 // 自動の抽選では元の姿を出さず、メガシンカで出品する
 const TOP_MEGA={445:'メガガブリアスZ',768:'メガグソクムシャ',373:'メガボーマンダ',448:'メガルカリオZ',6:'メガリザードンY',94:'メガゲンガー',380:'メガラティアス',376:'メガメタグロス'};
+const topRank=dex=>[...TOP_USAGE].indexOf(Number(dex))+1; // 上位20位の順位。入っていなければ0
 const offeredOf=(auc,group)=>new Set((auc.auctionHistory||[]).filter(x=>!x.sold&&group.has(Number(x.dex))).map(x=>Number(x.dex)));
 const subLegendNeed=auc=>Math.max(0,SUB_LEGEND_MIN-offeredOf(auc,SUB_LEGENDS).size);
 const topUsageNeed=auc=>Math.max(0,TOP_USAGE_MIN-offeredOf(auc,TOP_USAGE).size);

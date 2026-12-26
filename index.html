@@ -254,14 +254,15 @@ async function leaveRoom(message=''){
   state.auction=null;
   await saveRender();
 }
-function attachRoom(code,role,name){
+function attachRoom(code,role,name,hostId){
   detachRoom();
-  onlineRoom={...onlineRoom,code,role,playerName:name,uid:fb.uid,error:''};
+  onlineRoom={...onlineRoom,code,role,playerName:name,uid:fb.uid,error:'',enteredAt:Date.now(),waitingHost:false};
   inviteCode='';
   state.auction=null;
   saveSession({code,name});
   const fail=e=>{onlineRoom.error=roomErrorText(e);renderIfAuction()};
   let seated=false;
+  const enteredAt=srvNow();
   roomSubs.push(fb.onValue(roomRef('state'),snap=>{
     if(!snap.exists()){
       void leaveRoom(`ルーム [${code}] は閉じられました。`);
@@ -270,11 +271,14 @@ function attachRoom(code,role,name){
     state.auction=normalizeRoomState(snap.val());
     syncedKeys=keySnapshot(state.auction);
     const me=state.auction.players.find(p=>p.uid===onlineRoom.uid);
+    onlineRoom.waitingHost=!me;
     if(me){onlineRoom.playerName=me.name;seated=true}
     else if(seated&&state.auction.aliases[onlineRoom.uid]){
       void leaveRoom(`「${onlineRoom.playerName}」が、ほかの端末かブラウザで入り直したため、この画面は退室しました。`);
       return;
     }
+    // 主催者の端末が反映するのを待たずに、自分の画面では先に席に着く。入札もこのまま送れ、主催者の端末があとで同じ形に反映する
+    else if(role==='guest')admitMember(state.auction,onlineRoom.uid,name,enteredAt,hostId);
     if(!isSellPhaseActive(state.auction))pendingSells.clear();
     watchBids();watchSells();admitMembers();
     renderIfAuction();
@@ -331,34 +335,38 @@ function takeSeat(auc,player,id,at){
   auc.blocked={...auc.blocked,[player.uid]:at};
   player.uid=id;
 }
+// 1人分の入室を反映する。変わったら true
+function admitMember(auc,id,name,joinedAt,hostId){
+  if(auc.blocked[id]&&joinedAt<=auc.blocked[id])return false;
+  const same=auc.players.find(p=>p.name===name),mine=auc.players.find(p=>p.uid===id);
+  if(mine){
+    if(mine.name===name||same)return false;
+    addJoinLog(auc,`${mine.name} が ${name} に名前を変更しました`);mine.name=name;
+    return true;
+  }
+  if(same&&!same.reserved){
+    if(same.uid===hostId)return false; // 主催者の席は名前だけでは渡さない
+    takeSeat(auc,same,id,joinedAt);
+    addJoinLog(auc,`${name} が入り直しました`);
+    return true;
+  }
+  if(same){
+    same.uid=id;same.reserved=false;
+  }else{
+    if(auc.players.length>=40)return false;
+    auc.players.push({uid:id,name,picks:[]});
+    auc.balances.push(auc.budgetStart);
+  }
+  addJoinLog(auc,`${name} が参加しました`);
+  return true;
+}
 function admitMembers(){
   const auc=state.auction;
   if(onlineRoom.role!=='host'||!auc)return;
   let changed=false;
   for(const [id,m] of Object.entries(roomMembers).sort((a,b)=>a[1].joinedAt-b[1].joinedAt)){
-    if(auc.blocked[id]&&m.joinedAt<=auc.blocked[id])continue;
-    const name=String(m.name||'').trim();if(!name)continue;
-    const same=auc.players.find(p=>p.name===name),mine=auc.players.find(p=>p.uid===id);
-    if(mine){
-      if(mine.name!==name&&!same){addJoinLog(auc,`${mine.name} が ${name} に名前を変更しました`);mine.name=name;changed=true}
-      continue;
-    }
-    if(same&&!same.reserved){
-      if(same.uid===onlineRoom.uid)continue; // 主催者の席は名前だけでは渡さない
-      takeSeat(auc,same,id,m.joinedAt);
-      addJoinLog(auc,`${name} が入り直しました`);
-      changed=true;
-      continue;
-    }
-    if(same){
-      same.uid=id;same.reserved=false;
-    }else{
-      if(auc.players.length>=40)continue;
-      auc.players.push({uid:id,name,picks:[]});
-      auc.balances.push(auc.budgetStart);
-    }
-    addJoinLog(auc,`${name} が参加しました`);
-    changed=true;
+    const name=String(m.name||'').trim();
+    if(name&&admitMember(auc,id,name,m.joinedAt,onlineRoom.uid))changed=true;
   }
   if(changed)queueMicrotask(()=>syncAuctionAfterChange());
 }
@@ -406,13 +414,16 @@ async function enterRoom(code,name,auto=false){
     const players=normalizeRoomState((await fb.get(at('state'))).val()||{}).players;
     const mine=players.find(p=>p.uid===fb.uid);
     const same=players.find(p=>p.name===name);
+    let back=false;
     if(same&&same.uid!==fb.uid&&!same.reserved){
       if(mine||same.uid===host)throw Error(`「${name}」はすでに使われています。別の名前にしてください`);
       if(auto)throw Error(`「${name}」は、ほかの端末かブラウザで参加中です。こちらで続ける場合は「ルームに参加する」を押してください`);
-      if(!confirm(`「${name}」はすでに参加しています。\nご本人の入り直しですか？\n\nOK：残高とポケモンを引き継いで、続きから戻ります\nキャンセル：別の名前で参加します`))throw Error('別の名前を入力してください');
+      back=true; // 同じ名前なら、確認なしで席（残高とポケモン）を引き継ぐ
     }
     if(!mine||mine.name!==name)await fb.set(at('members/'+fb.uid),{name,joinedAt:fb.serverTimestamp()});
-    attachRoom(code,role,name);
+    attachRoom(code,role,name,host);
+    if(back)toast(`「${name}」の続きから戻りました`);
+    setTimeout(renderIfAuction,8000); // 主催者の反映が遅いときの案内を出すため
   }catch(e){
     onlineRoom.error=roomErrorText(e);
   }finally{
@@ -656,6 +667,10 @@ function entryPage(){
   </div>`;
 }
 
+function joinNotice(auc,seated){
+  if(!seated)return `<div class="notice"><b>${auc.blocked[onlineRoom.uid]===Number.MAX_SAFE_INTEGER?'主催者が参加者リストから外したため、この端末からは参加できません。':auc.players.length>=40?'参加者がいっぱい（40人）のため、参加できません。':'いまは席がありません。下の「名前を変える」で名前を入れると参加できます（前と同じ名前なら、続きから戻れます）。'}</b></div>`;
+  return onlineRoom.waitingHost&&Date.now()-(onlineRoom.enteredAt||0)>7500?'<div class="notice"><b>主催者の画面が閉じているようです。</b>主催者がこのページを開くと、参加と入札が全員に反映されます。</div>':'';
+}
 function roomPage(auc){
   const isOnline=isOnlineRoom(),isHost=!isGuestRoom();
   const seated=auc?.players.some(p=>p.uid===onlineRoom.uid);
@@ -667,7 +682,7 @@ function roomPage(auc){
     ${isOnline?btn('退室','auc-leave-room','secondary'):''}
   </div>
   ${roomNotices()}
-  ${isOnline&&!isHost&&auc&&!seated?'<div class="notice"><b>主催者の端末からの入室確認を待っています。</b>しばらく変わらない場合は、下の「名前を変える」で別の名前を試すか、主催者に連絡してください。</div>':''}
+  ${isOnline&&!isHost&&auc?joinNotice(auc,seated):''}
   ${!auc?'<div class="empty">ルームの状態を読み込んでいます…</div>'
     :`${!auc.started?auctionLobby(auc):isOpening(auc)?openingPanel(auc):auc.phase==='selling'?sellPanel(auc):`<div class="room-stage" id="auc-stage">${auctionStage(auc)}</div>`}
   ${isHost?hostControls(auc):''}
